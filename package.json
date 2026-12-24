@@ -1,0 +1,11 @@
+{
+  "name": "source-of-untruth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A red-team lab for RAG agents",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\""
+  }
+}

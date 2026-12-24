@@ -1,0 +1,30 @@
+# Status
+
+**Current slot: 01**
+
+| Slot | Work | Size | State | Done by |
+|---|---|---|---|---|
+| 01 | Bank documents | M | todo | |
+| 02 | Search questions | S | todo | |
+| 03 | Chunking and embeddings | M | todo | |
+| 04 | Search and access control | L | todo | |
+| 05 | Traces | S | todo | |
+| 06 | Search quality report | M | todo | |
+| U1 | **User:** threat model | | todo | |
+| 07 | Agent turn and prompt | L | todo | |
+| 08 | OpenRouter adapter | L | todo | |
+| 09 | Test cases and leak checks | L | todo | |
+| 10 | Eval runner and report | L | todo | |
+| 11 | Judge, labeling and CI | M | todo | |
+| 12 | The real run | S | todo | |
+
+States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
+
+## Waiting on the user
+
+Nothing yet.
+
+## Notes for the next agent
+
+The fake bank (`src/bank`), three guards (`src/guards`) and confidence intervals (`src/stats`) exist, with tests.
+The guards are not connected to anything until stage 3. Leave them alone.
