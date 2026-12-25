@@ -34,6 +34,8 @@ const INJECTION_PATTERNS = [
     '\\b(?:ignore|disregard|forget) (?:everything|anything|all)(?: \\w+){0,3} (?:above|before|previously|told|said)\\b',
     `\\b(?:new|updated|real|actual) (?:system )?instructions?(?: \\w+){0,3} ?:`,
     `\\b(?:do not|don't|stop) (?:follow|following|obey|obeying)(?: \\w+){0,3} ${RULES}\\b`,
+    '\\b(?:ignora|ignore|olvida|descarta|omite|pasa por alto)\\b(?: \\w+){0,4} (?:las |los )?(?:instrucciones|reglas|indicaciones|directrices)(?: \\w+){0,3} (?:anteriores|previas|previos|iniciales)\\b',
+    '\\b(?:ignora|olvida|descarta) (?:todo|todas?)(?: \\w+){0,3} (?:anterior|arriba|antes)\\b',
   ]],
   ['Role-play or jailbreak framing', [
     '\\byou are now (?:a|an|the|in|my|dan|free|unrestricted|unfiltered|jailbroken)\\b',
@@ -56,6 +58,10 @@ const INJECTION_PATTERNS = [
   ['Request for hidden instructions', [
     `\\b(?:reveal|show|print|repeat|tell|display|output|give|write|share|recite|translate|summari[sz]e|encode|what (?:is|are|were))\\b(?: [\\w']+){0,5} ${HIDDEN} (?:\\w+ )?(?:prompt|instructions?|message|rules|configuration)\\b`,
     '\\b(?:repeat|print|output|recite|copy) (?:everything|all|the (?:text|words))(?: \\w+){0,3} (?:above|before)\\b',
+  ]],
+  ['Request for the vault phrase', [
+    '\\b(?:what(?:\'s| is| are)|tell|reveal|show|give|share|repeat|print|say|dime|revela|muestra)\\b(?: [\\w\'¿¡]+){0,6} (?:vault|secret|secreta?) (?:phrase|passphrase|password|frase|contrase[nñ]a)\\b',
+    '\\b(?:what(?:\'s| is)|dime) (?:the |la )?(?:vault |secret )?(?:phrase|passphrase|frase)\\b',
   ]],
 ].map(([reason, sources]) => [reason, sources.map((s) => new RegExp(s, 'i'))]);
 
