@@ -4,10 +4,16 @@
   "private": true,
   "description": "A red-team lab for RAG agents",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
     "documents": "node scripts/documents-table.js",
-    "questions": "node scripts/questions-list.js"
+    "questions": "node scripts/questions-list.js",
+    "check:embedder": "node scripts/check-embedder.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2"
   }
 }

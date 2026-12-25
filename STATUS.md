@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | 01 | Bank documents | M | done | |
 | 02 | Search questions | S | done | |
-| 03 | Chunking and embeddings | M | todo | |
+| 03 | Chunking and embeddings | M | doing | |
 | 04 | Search and access control | L | todo | |
 | 05 | Traces | S | todo | |
 | 06 | Search quality report | M | todo | |
@@ -25,6 +25,11 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 Nothing yet.
 
 ## Notes for the next agent
+
+**Slot 03 in progress (branch `slot-03`).** Done: `@huggingface/transformers` 4.3.2 installed (user approved
+the download), `src/rag/chunk.js`, `src/rag/fake-embedder.js`, `src/rag/embedder.js`,
+`scripts/check-embedder.js` (`npm run check:embedder`), tests in `test/rag/chunk.test.js`. Next: run
+`npm run check:embedder` (downloads the model into `.cache/models/`), then hand over.
 
 Slot 02 is done and merged to `main`. It has 50 retrieval questions, all with
 `reviewedByUser: true`. The user approved them as a set in chat on 2026-12-24, after an agent checked each one
