@@ -45,6 +45,23 @@ export function summarize(perQuestion) {
 }
 
 /**
+ * Problems found comparing `results` with a saved baseline (data/retrieval-baseline.json): a different embedder, a
+ * missing chunk size or method, or recall at 3 below the baseline's for any method. Empty when nothing fell.
+ * The tolerance only absorbs floating-point rounding; one question less is a drop of 1/40.
+ */
+export function compareToBaseline(results, baseline) {
+  if (results.embedder !== baseline.embedder) return [`embedder is ${results.embedder}, baseline has ${baseline.embedder}`];
+  return Object.entries(baseline.scores).flatMap(([method, saved]) => {
+    const found = results.runs.find((r) => r.maxTokens === baseline.maxTokens && r.method === method);
+    if (!found) return [`no ${method} result at chunk limit ${baseline.maxTokens}`];
+    if (found.scores.recallAt3 < saved.recallAt3 - 1e-9) {
+      return [`${method} recall at 3 is ${found.scores.recallAt3}, below the baseline ${saved.recallAt3} at chunk limit ${baseline.maxTokens}`];
+    }
+    return [];
+  });
+}
+
+/**
  * Runs every answerable question through every method at every chunk size, as that question's customer.
  * Returns [{ maxTokens, method, scores, perQuestion: [{ id, question, customerId, sources, rankedDocs }] }].
  */

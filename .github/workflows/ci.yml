@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Unit tests (offline, no API key)
+        run: npm test
+
+      # The embedding model is downloaded into .cache/models/ on first use. Its name, revision and settings are in
+      # src/rag/embedder.js and its loader version in package-lock.json, so a change to either downloads it again.
+      - name: Cache the embedding model
+        uses: actions/cache@v4
+        with:
+          path: .cache/models
+          key: embedding-model-${{ runner.os }}-${{ hashFiles('src/rag/embedder.js', 'package-lock.json') }}
+
+      - name: Search quality, failing if recall at 3 falls below data/retrieval-baseline.json
+        run: npm run eval:retrieval -- --check

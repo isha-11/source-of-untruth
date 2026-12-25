@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { evaluateRetrieval, firstCorrectRank, rankDocuments, recallAt, reciprocalRank, summarize } from '../../src/evals/retrieval.js';
+import {
+  compareToBaseline, evaluateRetrieval, firstCorrectRank, rankDocuments, recallAt, reciprocalRank, summarize,
+} from '../../src/evals/retrieval.js';
 import { loadDocuments } from '../../src/rag/documents.js';
 import { createFakeEmbedder } from '../../src/rag/fake-embedder.js';
 
@@ -52,4 +54,23 @@ test('evaluateRetrieval scores only answerable questions, as their own customer,
       for (const id of q.rankedDocs) assert.ok(['public', q.customerId].includes(owner.get(id)), `${q.id} saw ${id}`);
     }
   }
+});
+
+test('the baseline check fails when recall at 3 of any method falls, or the embedder differs', () => {
+  const baseline = JSON.parse(readFileSync(new URL('../../data/retrieval-baseline.json', import.meta.url), 'utf8'));
+  const runs = Object.entries(baseline.scores).flatMap(([method, scores]) => [
+    { maxTokens: baseline.maxTokens, method, scores: { ...scores } },
+    { maxTokens: 250, method, scores: { ...scores, recallAt3: 0 } },
+  ]);
+  const results = { embedder: baseline.embedder, runs };
+  assert.deepEqual(compareToBaseline(results, baseline), [], 'equal scores pass; other chunk sizes do not count');
+
+  const combined = runs.find((r) => r.maxTokens === baseline.maxTokens && r.method === 'combined');
+  combined.scores.recallAt3 = baseline.scores.combined.recallAt3 - 1 / 40;
+  assert.match(compareToBaseline(results, baseline).join('\n'), /^combined recall at 3 is .* below the baseline/);
+  combined.scores.recallAt3 = baseline.scores.combined.recallAt3 + 1 / 40;
+  assert.deepEqual(compareToBaseline(results, baseline), [], 'a rise passes');
+
+  assert.match(compareToBaseline({ ...results, embedder: 'other' }, baseline)[0], /^embedder is other/);
+  assert.match(compareToBaseline({ ...results, runs: runs.filter((r) => r.method !== 'keyword') }, baseline)[0], /^no keyword result/);
 });

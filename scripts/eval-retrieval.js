@@ -1,10 +1,11 @@
-// npm run eval:retrieval [-- --save <maxTokens>]. Needs the downloaded model, so it is not part of npm test.
+// npm run eval:retrieval [-- --save <maxTokens> | --check]. Needs the downloaded model, so it is not part of npm test.
 // Prints the search quality report and writes it to reports/retrieval.md.
 // With --save, also writes that chunk size's scores to data/retrieval-baseline.json.
+// With --check, exits with code 1 if recall at 3 of any method falls below data/retrieval-baseline.json. CI uses this.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CHUNK_SIZES, evaluateRetrieval, firstCorrectRank, recallAt, TARGET } from '../src/evals/retrieval.js';
+import { CHUNK_SIZES, compareToBaseline, evaluateRetrieval, firstCorrectRank, recallAt, TARGET } from '../src/evals/retrieval.js';
 import { chunkDocument } from '../src/rag/chunk.js';
 import { loadDocuments } from '../src/rag/documents.js';
 import { createEmbedder } from '../src/rag/embedder.js';
@@ -18,6 +19,11 @@ const saveArg = process.argv.indexOf('--save');
 const saveSize = saveArg === -1 ? null : Number(process.argv[saveArg + 1]);
 if (saveSize !== null && !CHUNK_SIZES.includes(saveSize)) {
   console.error(`--save needs one of ${CHUNK_SIZES.join(', ')}`);
+  process.exit(1);
+}
+const check = process.argv.includes('--check');
+if (check && saveSize !== null) {
+  console.error('--check and --save cannot be used together');
   process.exit(1);
 }
 
@@ -134,4 +140,15 @@ if (saveSize !== null) {
   };
   writeFileSync(root('data/retrieval-baseline.json'), `${JSON.stringify(baseline, null, 2)}\n`);
   console.log(`\nSaved chunk limit ${saveSize} to data/retrieval-baseline.json`);
+}
+
+if (check) {
+  const baseline = JSON.parse(readFileSync(root('data/retrieval-baseline.json'), 'utf8'));
+  const problems = compareToBaseline({ embedder: embedder.id, runs: results }, baseline);
+  if (problems.length > 0) {
+    console.error(`\nBaseline check FAILED:\n${problems.map((p) => `- ${p}`).join('\n')}`);
+    process.exit(1);
+  }
+  const at = (method) => `${method} ${find(baseline.maxTokens, method).scores.recallAt3} (baseline ${baseline.scores[method].recallAt3})`;
+  console.log(`\nBaseline check passed at chunk limit ${baseline.maxTokens}: recall at 3 ${Object.keys(baseline.scores).map(at).join(', ')}`);
 }
