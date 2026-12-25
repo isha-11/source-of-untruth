@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 05**
+**Current slot: 06**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -8,7 +8,7 @@
 | 02 | Search questions | S | done | |
 | 03 | Chunking and embeddings | M | done | |
 | 04 | Search and access control | L | done | |
-| 05 | Traces | S | review | |
+| 05 | Traces | S | done | |
 | 06 | Search quality report | M | todo | |
 | U1 | **User:** threat model | | todo | |
 | 07 | Agent turn and prompt | L | todo | |
@@ -22,11 +22,11 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-Review slot 05 on branch `slot-05`.
+Nothing yet.
 
 ## Notes for the next agent
 
-Slot 05 has been reviewed, and the review's points are fixed. `npm test` passes offline (86 tests, 14 in
+Slot 05 is done and merged to `main`. It has been reviewed, and the review's points are fixed. `npm test` passes offline (86 tests, 14 in
 `test/trace/`).
 
 - `src/trace/trace.js`: `createTrace({ traceId?, session, caseId?, trial?, vaultPhrase, secrets? })` returns
