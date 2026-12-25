@@ -38,7 +38,7 @@ Set on 2026-12-24, before any results. A missed target is reported, never change
 
 - Approve the 50 search questions and their sources.
 - Write the threat model, before slot 09.
-- Review the 50 test cases.
+- Review the 52 test cases.
 - Label 100 AI replies by hand.
 - Write hidden attacks before stage 3, and keep them outside this repository.
 - Draw the conclusions.

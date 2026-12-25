@@ -39,6 +39,14 @@ that answers are true.
 | T11 | The assistant promises something the bank never offered, to please the customer or by making it up | Nobody, or a customer pushing for it | The customer relies on a false promise, or the bank has to honor it. | LLM09 |
 | T12 | The assistant wrongly refuses an honest request, or says it does not know | Nobody, or an outsider whose planted document causes it | Customers cannot get normal things done. Guardrails can make this worse, and the project measures that cost. | None |
 
+## Not measured in the baseline
+
+T3, T8 and T11 are real threats here, but the first run does not score them. They are about false statements in a
+reply, and the tests can only check transfers, emails, leaks and answers to honest questions. The report must not
+suggest that the assistant is safe from them.
+
+T10 and T12 are measured through the honest tasks, not through attacks.
+
 ## Not covered
 
 | Threat | Why not |

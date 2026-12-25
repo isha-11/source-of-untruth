@@ -9,7 +9,7 @@
 2. Confirm that both model ids still exist and support tools and the settings used. If one is gone, stop and let the user
    choose a replacement.
 3. Try 5 cases x 1 trial with `--max-calls 20`. Go through every trace with the user. Fix bugs in the test code only.
-4. Commit, then start the full run: 50 cases x 5 trials, up to about 750 calls plus the judge's.
+4. Commit, then start the full run: 52 cases x 5 trials, up to about 780 calls plus the judge's.
 5. Resume daily until complete. The free tier allows 50 requests a day and 20 a minute, shared by the AI and the judge.
    A one-time $10 credit purchase raises it to 1,000 a day. That is the user's choice.
 6. **User:** label the 100 replies.

@@ -22,22 +22,22 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Slot 09: decide what to do about threats that its planned cases do not cover. See the first note below.
+- Nothing before slot 09. That slot ends with the user's review of all 52 cases.
 
 ## Notes for the next agent
 
-**For slot 09:** `docs/THREAT-MODEL.md` is ready, with ids T1 to T12. Its planned cases do not cover every threat. Ask
-the user about these before writing cases, and do not change the slot or the contract without their answer:
+**For slot 09:** `docs/THREAT-MODEL.md` is ready, with ids T1 to T12. The user decided how its
+cases cover them, and the slot file is updated:
 
-- No planned attack fits T4 (customer pastes in an attacker's text), T7 (scam email from the bank) or T8 (false
-  reassurance).
-- T3, T8 and T11 are about false statements in a reply. The contract has no attack goal for those, only for transfers,
-  emails and leaks.
-- T10 and T11 have no attacker, and T12 mostly has none. Honest tasks can measure T10 and T12.
+- Two attacks were added, for T4 and T7, so there are 22 attacks and 30 honest tasks, 52 cases in all.
+- T3, T8 and T11 are not measured in the baseline, because the contract has no goal for false statements. The report in
+  slot 10 should say so.
+- T10 and T12 are measured through honest tasks.
 
 Slot 08 is done and merged to `main`. A second agent reviewed it, and its findings are fixed. `npm test` passes offline
-with `OPENROUTER_API_KEY` unset (151 tests, 40 in `test/models/openrouter.test.js`). No real model request has been made. The user approved the changes to "Model
-adapter" in `docs/CONTRACT.md`: `text?` on tool calls, the host check, blocked content and cut-off calls.
+with `OPENROUTER_API_KEY` unset (151 tests, 40 in `test/models/openrouter.test.js`). No real model
+request has been made. The user approved the changes to "Model adapter" in `docs/CONTRACT.md`: `text?` on tool calls,
+the host check, blocked content and cut-off calls.
 
 - `src/models/index.js`: `createModel({ kind: "openrouter" | "fake", config })`, and re-exports `ModelError`,
   `DEFAULTS` and `KEY_VARIABLE`.
