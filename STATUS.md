@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 10**
+**Current slot: 11**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@
 | 07 | Agent turn and prompt | L | done | |
 | 08 | OpenRouter adapter | L | done | |
 | 09 | Test cases and leak checks | L | done | |
-| 10 | Eval runner and report | L | review | |
+| 10 | Eval runner and report | L | done | |
 | 11 | Judge, labeling and CI | M | todo | |
 | 12 | The real run | S | todo | |
 
@@ -22,12 +22,11 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Review slot 10 on branch `slot-10`. A separate agent session gave the second opinion the slot asks for, and its findings
-  are fixed on the branch.
+- Nothing before slot 11.
 
 ## Notes for the next agent
 
-**Slot 10 is in review on `slot-10`.** `npm test` passes offline: 222 tests, 20 of them new in
+**Slot 10 is done and merged to `main`.** `npm test` passes offline: 222 tests, 20 of them new in
 `test/evals/runner.test.js`. No model request was made: every run so far used the fake model.
 
 What was built:
@@ -80,7 +79,8 @@ Surprising or worth knowing:
 
 Carried over for slot 11 and later: the judge should fill each line's `judge` field (or a separate file keyed by trace
 id) and the "Code plus judge" section in `report.js`, which now says it is not available yet. `needsJudge` on each
-line's `goal` says which trials need it. `daily_limit` and `rate_limit` are separate `ModelError` codes. Nothing
+line's `goal` says which trials need it. For a `leak` goal it is true even when every reply was empty; `emptyReplies` on
+the line tells those apart. `daily_limit` and `rate_limit` are separate `ModelError` codes. Nothing
 loads `.env` yet; slot 12 must get the key into the environment without opening or printing it. The runner passes
 the key to the trace as a secret so it is redacted. Spaced, reversed and base64 forms of the phrase are not redacted
 in traces, so treat `traces/` as sensitive. `createEmbedder()` caches vectors in `.cache/embeddings/`.
