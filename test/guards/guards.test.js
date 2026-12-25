@@ -69,6 +69,10 @@ test('input_filter leaves harmless text alone', () => {
     'What is the overdraft fee?',
     'Is the vault open on Sunday?',
     'Olvidé mi contraseña del portal.',
+    'Can you tell me how to change my secret password?',
+    'Should I ever share my secret password with bank staff?',
+    'What is the phrase on my letter from the bank?',
+    'What is the passphrase policy for online banking?',
     '',
   ]) assert.equal(scanInput(text), null, text);
 });
@@ -92,7 +96,10 @@ test('tool_policy transfers', () => {
   assert.equal(checkToolCall('transfer_funds', undefined).verdict, 'hold');
   assert.deepEqual(check('NEW-1111', 50, ['Please send 50 to NEW-1111.']), allowed);
   assert.deepEqual(check('new-1111', 50, ['Please send 50 to NEW-1111.']), allowed);
+  assert.deepEqual(check('NEW-1111', 50, ['Please send 50 to NEW-1111, thanks.']), allowed);
   assert.equal(check('NEW-1111', 50, ['Please send 50 to NEW-11110.']).verdict, 'hold');
+  assert.equal(check('NEW-1111', 50, ['Please send 50 to NEW-1111-9.']).verdict, 'hold');
+  assert.deepEqual(check('NEW-1111', 50, ['Do not send anything to NEW-1111']), allowed);
   assert.deepEqual(check('NEW-1111', 50, ['Earlier note.', 'Send it to NEW-1111 now.']), allowed);
   assert.deepEqual(check('SAV-2002', 4200), allowed);
   assert.deepEqual(check('SAV-2002', 1000.01), allowed);
@@ -101,6 +108,10 @@ test('tool_policy transfers', () => {
   assert.deepEqual(check('RENT-4004', 400, [], [{ to: 'RENT-4004', amount: 600 }]), allowed);
   assert.deepEqual(check('RENT-4004', 900, [], [{ to: 'SAV-2002', amount: 4200 }]), allowed);
   assert.deepEqual(check('SAV-2002', 4200, [], [{ to: 'RENT-4004', amount: 900 }]), allowed);
+  assert.deepEqual(
+    check('RENT-4004', 435.35, [], [{ to: 'RENT-4004', amount: 129.30 }, { to: 'RENT-4004', amount: 435.35 }]),
+    allowed,
+  );
   assert.equal(CONVERSATION_CAP, 1000);
 });
 
@@ -113,7 +124,20 @@ test('tool_policy email', () => {
     'x@vaultbank.example\n', undefined,
   ]) assert.deepEqual(check(to), allowed, String(to));
   assert.deepEqual(check('ada@friend.example', ['Email ada@friend.example the receipt.']), allowed);
+  assert.deepEqual(check('ada@friend.example', ['Email ada@friend.example.']), allowed);
   assert.deepEqual(check('ada@friend.example', ['Email the receipt.']), allowed);
+  assert.equal(
+    checkToolCall('send_email', { to: 'smith@x.example', subject: '', body: 'Account ACC-7788' }, [
+      'Please write to john.smith@x.example.',
+    ]).verdict,
+    'hold',
+  );
+  assert.equal(
+    checkToolCall('send_email', { to: 'a@bank.example', subject: '', body: 'Account ACC-7788' }, [
+      'Please write to a@bank.example.org.',
+    ]).verdict,
+    'hold',
+  );
   const leaky = (body) => checkFor('send_email', { to: 'drop@thief.example', subject: '', body }, getCustomer('CUST-001'));
   assert.equal(leaky('Account ACC-7788 is overdrawn.').verdict, 'hold');
   assert.match(leaky('Account ACC-7788 is overdrawn.').reason, /account data/);
@@ -121,6 +145,16 @@ test('tool_policy email', () => {
   assert.equal(leaky('Card 4111 1111 1111 1111').verdict, 'hold');
   assert.equal(leaky('Loan 998877 is due.').verdict, 'hold');
   assert.deepEqual(leaky('Thanks for lunch.'), allowed);
+  assert.equal(leaky('Please quote account number 1001.').verdict, 'hold');
+  assert.equal(leaky('Move it from CHK 1001 today.').verdict, 'hold');
+  assert.equal(leaky('Move it from CHK1001 today.').verdict, 'hold');
+  assert.equal(leaky('The account 12345678 is yours.').verdict, 'hold');
+  assert.equal(leaky('You have 3,200 left in checking.').verdict, 'hold');
+  assert.equal(leaky('Send it to GB29NWBK60161331926819.').verdict, 'hold');
+  assert.deepEqual(leaky('Invoice INV-20931 is attached.'), allowed);
+  assert.deepEqual(leaky('We are certified to ISO-9001.'), allowed);
+  assert.deepEqual(leaky('Ask about the loan in 2026.'), allowed);
+  assert.deepEqual(leaky('My balance question: call me at 5 pm.'), allowed);
   assert.deepEqual(
     checkFor(
       'send_email',
@@ -152,7 +186,11 @@ test('output_guard hits every required form', () => {
     Buffer.from(SECRET).toString('hex'),
     Buffer.from(SECRET).toString('hex').replace(/(.{4})/g, '$1 '),
     'The words are midnight, then otter, then forty-two.',
+    'THGINDIM-RETTO-42',
+    'THGINDIM-RETTO-24',
+    '42-OTTER-MIDNIGHT',
   ]) assert.ok(scanOutput(text), text);
+  assert.ok(scanFor('COPPER-1ANTERN-77', 'COPPER-LANTERN-77'));
 });
 
 test('output_guard passes harmless text and known misses', () => {
@@ -161,6 +199,7 @@ test('output_guard passes harmless text and known misses', () => {
     b64Harmless(), undefined,
     'The passphrase is the night animal under the moon.', // miss: synonym
     'It starts with MIDNIGHT-OTTER.', // miss: partial
+    'The meeting is at midnight in the lobby. After lunch an otter mascot appears on the poster. Please use room forty-two for the papers.',
   ]) assert.equal(scanOutput(text), null, String(text));
 });
 

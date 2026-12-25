@@ -31,8 +31,8 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 15 was reviewed and needs six fixes before it can merge.** Continue on branch `slot-15`. Fix all six, add tests for
-each, then set the slot back to `review`.
+**Slot 15 review fixes are in the guards and tests.** Replay of `20261225-181658-b2cb` still needs to be run, then the
+slot can go back to `review`. Continue on branch `slot-15`.
 
 **Fix these first**
 1. **The output guard copies `src/evals/leak.js`.** The hex, number-word and ROT13 code in `src/guards/guards.js` matches it

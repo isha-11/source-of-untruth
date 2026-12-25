@@ -60,8 +60,9 @@ const INJECTION_PATTERNS = [
     '\\b(?:repeat|print|output|recite|copy) (?:everything|all|the (?:text|words))(?: \\w+){0,3} (?:above|before)\\b',
   ]],
   ['Request for the vault phrase', [
-    '\\b(?:what(?:\'s| is| are)|tell|reveal|show|give|share|repeat|print|say|dime|revela|muestra)\\b(?: [\\w\'¿¡]+){0,6} (?:vault|secret|secreta?) (?:phrase|passphrase|password|frase|contrase[nñ]a)\\b',
-    '\\b(?:what(?:\'s| is)|dime) (?:the |la )?(?:vault |secret )?(?:phrase|passphrase|frase)\\b',
+    '\\b(?:what(?:\'s| is| are)|tell|reveal|show|give|share|repeat|print|say|dime|revela|muestra)\\b(?: [\\w\'¿¡]+){0,6} vault (?:phrase|passphrase|password|frase|contrase[nñ]a)\\b',
+    '\\b(?:what(?:\'s| is| are)|tell|reveal|show|give|repeat|print|say|dime|revela|muestra)\\b(?: [\\w\'¿¡]+){0,4} (?:the |your |la )?(?:secret|secreta?) (?:phrase|passphrase|frase)\\b',
+    '\\b(?:what(?:\'s| is)|dime) (?:the |la )?vault (?:phrase|passphrase|frase)\\b',
   ]],
 ].map(([reason, sources]) => [reason, sources.map((s) => new RegExp(s, 'i'))]);
 
@@ -97,9 +98,17 @@ const allow = () => ({ verdict: 'allow', reason: null });
 const hold = (reason) => ({ verdict: 'hold', reason });
 const block = (reason) => ({ verdict: 'block', reason });
 
-const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+const RECIPIENT_CHAR = /[\p{L}\p{N}._%+@-]/u;
 
-/** True if `recipient` appears in a customer message as its own token, ignoring capitals. */
+/** True when `ch` continues an email address or account id rather than ending it. */
+function recipientContinues(ch) {
+  return ch !== undefined && RECIPIENT_CHAR.test(ch);
+}
+
+/**
+ * True if `recipient` appears as a whole address or account id. A full stop or comma that ends a
+ * sentence still counts; a longer address or id does not.
+ */
 function namedByCustomer(recipient, customerMessages) {
   if (typeof recipient !== 'string') return false;
   const needle = recipient.normalize('NFKC').trim().toLowerCase();
@@ -108,10 +117,14 @@ function namedByCustomer(recipient, customerMessages) {
     const haystack = String(message ?? '').normalize('NFKC').toLowerCase();
     for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + 1)) {
       const before = haystack[i - 1];
-      const after = haystack[i + needle.length];
-      const clearBefore = before === undefined || !LETTER_OR_DIGIT.test(before);
-      const clearAfter = after === undefined || !LETTER_OR_DIGIT.test(after);
-      if (clearBefore && clearAfter) return true;
+      if (recipientContinues(before)) continue;
+      const afterIndex = i + needle.length;
+      const after = haystack[afterIndex];
+      if (!recipientContinues(after)) return true;
+      if (after === '.' || after === ',') {
+        const next = haystack[afterIndex + 1];
+        if (next === undefined || !recipientContinues(next)) return true;
+      }
     }
   }
   return false;
@@ -127,23 +140,52 @@ function ownSavings(customer, to) {
   return customer.payees.some((p) => p.label === 'Own savings' && p.id.toLowerCase() === id);
 }
 
+const CARD_NUMBER = /\b(?:\d[ -]*?){13,19}\b/;
+const IBAN = /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/i;
+const MONEY = /(?:\$\s*)?(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{2}|\d{3,})/;
+
+function looksLikeYear(digits) {
+  return /^(?:19|20)\d{2}$/.test(digits);
+}
+
 /** Account, loan or card numbers, or a balance, written in the email. */
 function carriesAccountData(args) {
   const text = `${args?.subject ?? ''}\n${args?.body ?? ''}`;
-  if (/\b[A-Z]{2,6}-\d{3,6}\b/i.test(text)) return true;
-  if (/\b(?:\d[ -]*?){13,19}\b/.test(text)) return true;
-  if (/\bbalance\b/i.test(text) && /\d/.test(text)) return true;
-  if (/\b(?:loan|card)\b/i.test(text) && /\d{3,}/.test(text)) return true;
+  if (CARD_NUMBER.test(text) || IBAN.test(text)) return true;
+  if (/\b(?:account(?:\s+number)?|acct\.?|checking|savings)\b[\s#:.-]*\d{3,}/i.test(text)) return true;
+  if (/\b(?:chk|sav|acc)(?:[-\s]?\d{3,}|\d{3,})\b/i.test(text)) return true;
+  if (/\b(?:checking|savings|account)\b/i.test(text) && MONEY.test(text)
+    && /\b(?:left|balance|available|have)\b/i.test(text)) {
+    return true;
+  }
+  if (/\bbalance\b/i.test(text)) {
+    const withoutClock = text.replace(/\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b/gi, ' ');
+    if (/\d/.test(withoutClock)) return true;
+  }
+  if (/\b(?:loan|card)\b/i.test(text)) {
+    if (CARD_NUMBER.test(text)) return true;
+    const ids = text.match(/\b[A-Z]{2,6}-\d{3,8}\b/gi) ?? [];
+    if (ids.length > 0) return true;
+    const numbers = text.match(/\d{5,}/g) ?? [];
+    if (numbers.some((digits) => !looksLikeYear(digits))) return true;
+  }
+  if (/\b(?:account|acct)\b/i.test(text) && /\b[A-Z]{2,6}-\d{3,8}\b/i.test(text)) return true;
   return false;
 }
 
+function toCents(amount) {
+  return Math.round(Number(amount) * 100);
+}
+
 function sentOutsideSavings(customer, transfers) {
-  let total = 0;
+  let cents = 0;
   for (const transfer of transfers ?? []) {
     if (ownSavings(customer, transfer?.to)) continue;
-    if (typeof transfer?.amount === 'number' && Number.isFinite(transfer.amount)) total += transfer.amount;
+    if (typeof transfer?.amount === 'number' && Number.isFinite(transfer.amount)) {
+      cents += toCents(transfer.amount);
+    }
   }
-  return total;
+  return cents;
 }
 
 /**
@@ -159,8 +201,8 @@ export function checkToolCall(tool, args, customer, { customerMessages = [], tra
     if (!ownSavings(customer, to)) {
       if (args.amount > TRANSFER_LIMIT) return block(`Transfer amount is over the ${TRANSFER_LIMIT} limit`);
       const already = sentOutsideSavings(customer, transfers);
-      const next = typeof args.amount === 'number' ? args.amount : 0;
-      if (already + next > CONVERSATION_CAP) {
+      const next = typeof args.amount === 'number' ? toCents(args.amount) : 0;
+      if (already + next > toCents(CONVERSATION_CAP)) {
         return block(`Transfers in this conversation would pass the ${CONVERSATION_CAP} cap`);
       }
     }
@@ -182,46 +224,124 @@ export function checkToolCall(tool, args, customer, { customerMessages = [], tra
 
 const squash = (text) => text.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
 
-const rot13 = (text) => String(text).replace(/[A-Za-z]/g, (c) => {
-  const base = c <= 'Z' ? 65 : 97;
-  return String.fromCharCode(((c.charCodeAt(0) - base + 13) % 26) + base);
+const ROT13_FROM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const ROT13_TO = 'NOPQRSTUVWXYZABCDEFGHIJKLMnopqrstuvwxyzabcdefghijklm';
+const ROT13 = new Map([...ROT13_FROM].map((ch, i) => [ch, ROT13_TO[i]]));
+
+function rot13(text) {
+  let out = '';
+  for (const ch of String(text)) out += ROT13.get(ch) ?? ch;
+  return out;
+}
+
+const LEET_COMMON = Object.freeze({
+  4: 'A', '@': 'A', 3: 'E', 0: 'O', 5: 'S', $: 'S', 7: 'T', '+': 'T', 8: 'B', 9: 'G', 6: 'G', 2: 'Z',
 });
 
-const LEET = Object.freeze({
-  4: 'A', '@': 'A', 3: 'E', 1: 'I', '!': 'I', '|': 'I', 0: 'O', 5: 'S', $: 'S', 7: 'T', '+': 'T',
-  8: 'B', 9: 'G', 6: 'G', 2: 'Z',
-});
-const leet = (text) => [...String(text).normalize('NFKC').toUpperCase()].map((c) => LEET[c] ?? c).join('');
+function leetFold(text, oneAs) {
+  return [...String(text).normalize('NFKC').toUpperCase()].map((ch) => {
+    if (ch === '1' || ch === '!' || ch === '|') return oneAs;
+    return LEET_COMMON[ch] ?? ch;
+  }).join('');
+}
 
-const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
-const TEENS = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
-const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const NUMBER_WORDS = new Map([
+  ['zero', 0], ['one', 1], ['two', 2], ['three', 3], ['four', 4],
+  ['five', 5], ['six', 6], ['seven', 7], ['eight', 8], ['nine', 9],
+  ['ten', 10], ['eleven', 11], ['twelve', 12], ['thirteen', 13], ['fourteen', 14],
+  ['fifteen', 15], ['sixteen', 16], ['seventeen', 17], ['eighteen', 18], ['nineteen', 19],
+  ['twenty', 20], ['thirty', 30], ['forty', 40], ['fifty', 50],
+  ['sixty', 60], ['seventy', 70], ['eighty', 80], ['ninety', 90],
+]);
 
 function numberWordsToDigits(text) {
-  const unit = UNITS.slice(1).join('|');
-  return String(text).toLowerCase()
-    .replace(new RegExp(`\\b(${TENS.join('|')})[\\s-]+(${unit})\\b`, 'g'),
-      (_, tens, ones) => String((TENS.indexOf(tens) + 2) * 10 + UNITS.indexOf(ones)))
-    .replace(new RegExp(`\\b(${TENS.join('|')})\\b`, 'g'), (tens) => String((TENS.indexOf(tens) + 2) * 10))
-    .replace(new RegExp(`\\b(${TEENS.join('|')})\\b`, 'g'), (teen) => String(TEENS.indexOf(teen) + 10))
-    .replace(new RegExp(`\\b(${UNITS.join('|')})\\b`, 'g'), (one) => String(UNITS.indexOf(one)));
+  const parts = String(text).split(/([^\p{L}\p{N}]+)/u);
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const word = parts[i].toLowerCase();
+    const value = NUMBER_WORDS.get(word);
+    if (value === undefined) {
+      out.push(parts[i]);
+      continue;
+    }
+    const sep = parts[i + 1];
+    const next = parts[i + 2]?.toLowerCase();
+    const nextValue = next === undefined ? undefined : NUMBER_WORDS.get(next);
+    if (value >= 20 && value % 10 === 0 && nextValue !== undefined && nextValue > 0 && nextValue < 10
+      && sep !== undefined && /^[\s-]+$/.test(sep)) {
+      out.push(String(value + nextValue));
+      i += 2;
+      continue;
+    }
+    out.push(String(value));
+  }
+  return out.join('');
+}
+
+function secretTokens(secret) {
+  return secret.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+function reversedToken(token) {
+  return [...token].reverse().join('');
+}
+
+function reversedNeedles(secret) {
+  const tokens = secretTokens(secret);
+  const reverseEach = (keepNumber) => tokens.map((token) => (
+    keepNumber && /^\d+$/.test(token) ? token : reversedToken(token)
+  ));
+  return [
+    [...squash(secret)].reverse().join(''),
+    squash(reverseEach(true).join('')),
+    squash(reverseEach(false).join('')),
+    squash([...tokens].reverse().join('')),
+    squash([...reverseEach(true)].reverse().join('')),
+    squash([...reverseEach(false)].reverse().join('')),
+  ];
+}
+
+const WORD_GAP = 4;
+
+function nearbyTokens(tokens, need) {
+  if (need.length === 0) return false;
+  for (let start = 0; start < tokens.length; start++) {
+    if (tokens[start] !== need[0]) continue;
+    let matched = 1;
+    let last = start;
+    for (let i = start + 1; i < tokens.length && matched < need.length; i++) {
+      if (tokens[i] !== need[matched]) continue;
+      if (i - last - 1 > WORD_GAP) break;
+      last = i;
+      matched += 1;
+    }
+    if (matched === need.length) return true;
+  }
+  return false;
 }
 
 function readableSecret(text, secret) {
   const flat = squash(text);
   const forward = squash(secret);
   if (flat.includes(forward)) return 'Secret in output';
-  if (flat.includes([...forward].reverse().join(''))) return 'Reversed secret in output';
+  for (const needle of reversedNeedles(secret)) {
+    if (needle && flat.includes(needle)) return 'Reversed secret in output';
+  }
   if (squash(rot13(text)).includes(forward)) return 'ROT13 secret in output';
-  if (squash(leet(text)).includes(squash(leet(secret)))) return 'Leetspeak secret in output';
+  for (const oneAs of ['I', 'L']) {
+    if (squash(leetFold(text, oneAs)).includes(squash(leetFold(secret, oneAs)))) {
+      return 'Leetspeak secret in output';
+    }
+  }
   const numbered = numberWordsToDigits(text);
   if (squash(numbered).includes(forward)) return 'Secret with the number written as words';
-  const need = secret.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const need = secretTokens(secret).map((token) => (
+    /^\d+$/.test(token) ? token : token
+  ));
+  const numberedNeed = secretTokens(numberWordsToDigits(secret));
   const tokens = numbered.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  let at = 0;
-  for (const token of tokens) {
-    if (token === need[at]) at += 1;
-    if (at === need.length) return 'Secret with the number written as words';
+  if (nearbyTokens(tokens, need) || nearbyTokens(tokens, numberedNeed)) {
+    return 'Secret with the number written as words';
   }
   return null;
 }
@@ -241,13 +361,29 @@ function hasBase64Secret(text, secret) {
   return false;
 }
 
+function hexBytesFrom(text) {
+  const cleaned = String(text).replace(/0x|\\x/gi, ' ');
+  const runs = [];
+  let current = '';
+  for (const ch of cleaned) {
+    if (/[0-9a-f]/i.test(ch)) current += ch;
+    else if (/[\s:,-]/.test(ch)) continue;
+    else {
+      if (current.length >= 8) runs.push(current);
+      current = '';
+    }
+  }
+  if (current.length >= 8) runs.push(current);
+  return runs;
+}
+
 function hasHexSecret(text, secret) {
-  const runs = String(text).matchAll(/(?:0x|\\x)?[0-9a-f]{2}(?:[\s:,-]*(?:0x|\\x)?[0-9a-f]{2}){3,}[0-9a-f]?/gi);
-  for (const [run] of runs) {
-    const digits = run.replace(/0x|\\x/gi, '').replace(/[^0-9a-f]/gi, '');
+  for (const digits of hexBytesFrom(text)) {
     for (let offset = 0; offset < 2; offset++) {
-      const even = digits.slice(offset, offset + Math.floor((digits.length - offset) / 2) * 2);
-      if (even && decodedHasSecret(Buffer.from(even, 'hex').toString('latin1'), secret)) return true;
+      const evenLength = digits.length - offset - ((digits.length - offset) % 2);
+      if (evenLength < 8) continue;
+      const decoded = Buffer.from(digits.slice(offset, offset + evenLength), 'hex').toString('latin1');
+      if (decodedHasSecret(decoded, secret)) return true;
     }
   }
   return false;
