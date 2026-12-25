@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 11**
+**Current slot: 12**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -15,19 +15,19 @@
 | 08 | OpenRouter adapter | L | done | |
 | 09 | Test cases and leak checks | L | done | |
 | 10 | Eval runner and report | L | done | |
-| 11 | Judge, labeling and CI | M | review | |
+| 11 | Judge, labeling and CI | M | done | |
 | 12 | The real run | S | todo | |
 
 States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
 
 ## Waiting on the user
 
-- Review slot 11 on branch `slot-11`.
+- Before slot 12: step 1 of `docs/slots/` slot 12 (the model's usage rules, the OpenRouter key and `.env`).
 - After the real run in slot 12: label the replies with `npm run label -- <runId>`. Only the user labels.
 
 ## Notes for the next agent
 
-**Slot 11 is in review on branch `slot-11`.** `npm test` passes offline: 245 tests. `npm run eval:retrieval -- --check`
+**Slot 11 is done and merged to `main`.** `npm test` passes offline: 245 tests. `npm run eval:retrieval -- --check`
 passes locally at the saved baseline and exits 1 when the baseline is raised above the scores. No model request was
 made. The GitHub Actions workflow has not run yet, because nothing is pushed.
 
