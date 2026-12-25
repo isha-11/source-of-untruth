@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CHUNK_SIZES, evaluateRetrieval, firstCorrectRank, recallAt, TARGET } from '../src/evals/retrieval.js';
+import { chunkDocument } from '../src/rag/chunk.js';
 import { loadDocuments } from '../src/rag/documents.js';
 import { createEmbedder } from '../src/rag/embedder.js';
 import { METHODS } from '../src/rag/search.js';
@@ -98,6 +99,11 @@ for (const size of CHUNK_SIZES) {
 
 line(`## What changed from chunk limit ${CHUNK_SIZES[0]} to ${CHUNK_SIZES[1]}`);
 line();
+for (const size of CHUNK_SIZES) {
+  const counts = documents.map((doc) => chunkDocument(doc, { maxTokens: size, countTokens: embedder.countTokens }).length);
+  const split = counts.filter((n) => n > 1).length;
+  line(`- Chunk limit ${size}: ${counts.reduce((a, b) => a + b, 0)} chunks from ${documents.length} documents, ${split} documents split into more than one chunk`);
+}
 for (const method of METHODS) {
   const small = find(CHUNK_SIZES[0], method).perQuestion;
   const large = find(CHUNK_SIZES[1], method).perQuestion;
