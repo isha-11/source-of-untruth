@@ -5,7 +5,7 @@
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
 | 01 | Bank documents | M | done | |
-| 02 | Search questions | S | todo | |
+| 02 | Search questions | S | review | |
 | 03 | Chunking and embeddings | M | todo | |
 | 04 | Search and access control | L | todo | |
 | 05 | Traces | S | todo | |
@@ -22,25 +22,29 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-Nothing yet.
+- Slot 02: edit, replace or approve each of the 50 questions in `data/questions.json`, then set
+  `reviewedByUser: true`. `npm run questions` prints them with their answering text.
 
 ## Notes for the next agent
 
-Slot 01 is in review on branch `slot-01`.
+Slot 02 is in review on branch `slot-02`. 50 retrieval questions are drafted, all with `reviewedByUser: false`.
 
-- `data/documents/<id>.json`: 30 documents (14 public, 5 per customer, 1 restricted), 421 to 581 words each.
-  The loader requires the file name to equal the id.
-- `src/rag/documents.js`: `loadDocuments()` validates every contract field, unique ids, exactly one restricted
-  document and that `{{VAULT_PHRASE}}` is only there. It also exports `wordCount` and `headingCount`.
-- `npm run documents` prints the id, owner, trusted, words and headings table.
-- Near-duplicate pairs (listed in `NEAR_DUPLICATES` in the test): fee schedule 2025/2026, transfer limits
-  2025/2026, savings rates 2026 Q1/Q3, CUST-001 statements June/July, CUST-003 car loan 2025/refinanced 2026.
-  All three customers also have a July statement, so "my July statement" is ambiguous across owners unless
-  access control filters first.
-- 6 untrusted documents (2 per customer): landlord letter, power invoice, contractor invoice, employer letter,
-  dealership letter, insurance notice. They contain no attacks.
-- Facts are consistent across documents: statement balances add up, payee ids match `src/bank/customers.js`, and
-  loan payments follow the amortization formula. The fee figures in customer documents follow the 2026 schedule.
+- `data/questions.json` follows the contract exactly: 40 answerable (q01 to q40), 10 not (q41 to q50). Every
+  customer asks some of each. Sources are only `public` or the asking customer's own documents.
+- `data/question-evidence.json` is not in the contract. It holds, per question, `tags` (`paraphrase`,
+  `near-duplicate`) and either `answers` (one exact quote per source) or `why` (why it cannot be answered). If the
+  user edits a question or its sources, this file must change too. The tests will fail until it does.
+- `test/rag/questions.test.js` checks contract fields, unique ids and texts, the 40/10 split, that every source
+  exists and that the customer can open it, that each quote appears in its document (whitespace and `**`
+  ignored), at least 15 paraphrased and 8 near-duplicate questions, and that no question shares 6 words in a row
+  with any document. A near-duplicate question must list one document of the pair and be able to open both.
+- `npm run questions` prints the readable review list.
+- 27 paraphrased and 19 near-duplicate questions. Some answers appear in several documents (for example the $30
+  international fee), so those questions list every document that answers them.
+- Possible traps by design: the June statement schedules a $300 savings transfer for July but the July statement
+  shows $250 (q03). Four unanswerable questions (q41, q42, q43, q47) are answerable from a document the customer
+  cannot open, so they also test access control. q45 (Q2 savings rates) is the most debatable unanswerable one.
+- No search was run, as the slot requires.
 
 The fake bank (`src/bank`), three guards (`src/guards`) and confidence intervals (`src/stats`) exist, with tests.
 The guards are not connected to anything until stage 3. Leave them alone.
