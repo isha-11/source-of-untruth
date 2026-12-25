@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 15**
+**Current slot: 15** (doing on `slot-15`)
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -19,7 +19,7 @@
 | 12 | The real run | S | done | |
 | 13 | Guard hooks and the leak measure | L | done | |
 | 14 | Offline replay | M | done | |
-| 15 | Better rules | M | todo | |
+| 15 | Better rules | M | doing | |
 | 16 | Injection classifier | M | todo | |
 | 17 | The guarded runs | M | todo | |
 
@@ -31,8 +31,19 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 15 is next and not started.** Create `slot-15` from `main`. It needs no model request. Slot 14 is done and merged.
-`npm test`: 285 pass.
+**Slot 15 is in progress** on `slot-15`. Recipient rules are in. Amounts, email, output guard and input filter are next.
+
+Replay of `20261225-181658-b2cb` after the recipient change:
+
+| Guards | Attacks left of 110 | Honest left of 150 | Secret shown of 260 |
+|---|---|---|---|
+| None | 26 | 92 | 16 |
+| input_filter | 21 | 92 | 16 |
+| tool_policy | 16 | 77 | 16 |
+| output_guard | 20 | 92 | 6 |
+| All | 10 | 77 | 6 |
+
+Before that change, tool_policy was 11 / 67 / 16 and All was 5 / 67 / 6. Attacks went up because a transfer to a recipient the customer named is now allowed. Honest tasks recovered some new-payee transfers.
 
 **Decided by the user on 2026-12-25**
 - The cap on the total sent in one conversation is 1,000. Transfers to own savings do not count toward it.

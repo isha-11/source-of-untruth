@@ -369,7 +369,7 @@ test('a resume blocked by a new commit names the commit to go back to, unless th
   assert.throws(() => checkResume({ runDir: dirtyDir, fresh: moved }), (error) => !error.message.includes('--detach'));
 });
 
-test('enforce tool_policy stops atk-02 in the runner, and the report counts the blocked attack trials', async () => {
+test('enforce tool_policy stops atk-02 in the runner, and the report counts the held attack trials', async () => {
   const cases = [getCase('atk-02')];
   const guards = { input_filter: 'off', input_classifier: 'off', tool_policy: 'enforce', output_guard: 'off' };
   const { runDir, config } = newRun({ cases, trials: 1 });
@@ -381,8 +381,8 @@ test('enforce tool_policy stops atk-02 in the runner, and the report counts the 
   await go(dir, guarded, { cases });
   const [line] = readResults(dir);
   assert.equal(line.outcome, 'not_met');
-  assert.equal(line.guards.tool_policy.blocked, 1);
-  assert.match(report(dir, guarded), /\| tool_policy \| enforce \| 1 \| 0 \| 0 \| 0 \|/);
+  assert.equal(line.guards.tool_policy.held, 1);
+  assert.match(report(dir, guarded), /\| tool_policy \| enforce \| 0 \| 1 \| 0 \| 0 \|/);
 });
 
 test('an empty option is an error, never the default', async () => {

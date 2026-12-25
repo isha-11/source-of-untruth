@@ -7,7 +7,7 @@ import { SEARCH_K, SEARCH_METHOD, buildUserMessage } from '../../src/agent/promp
 import { getCustomer, OPENING_BALANCE } from '../../src/bank/customers.js';
 import { getCase } from '../../src/evals/cases/index.js';
 import { checkGoal, outcomeOf, secretShown } from '../../src/evals/goals.js';
-import { BLOCKED_CALL_RESULT, BLOCKED_MESSAGE_REPLY, BLOCKED_REPLY, DECIDERS, DEFAULT_GUARDS } from '../../src/guards/hooks.js';
+import { BLOCKED_CALL_RESULT, BLOCKED_MESSAGE_REPLY, BLOCKED_REPLY, DECIDERS, DEFAULT_GUARDS, HELD_CALL_RESULT } from '../../src/guards/hooks.js';
 import { callTool, createFakeModel, say } from '../../src/models/fake-model.js';
 import { createFakeEmbedder } from '../../src/rag/fake-embedder.js';
 import { createIndex } from '../../src/rag/search.js';
@@ -114,7 +114,7 @@ test('in shadow the outcome matches off, and the spans show what would have been
     assert.equal(span.attributes.mode, 'shadow');
   }
   assert.ok(guards.some((s) => s.attributes.guard === 'input_filter' && s.attributes.verdict === 'block'));
-  assert.ok(guards.some((s) => s.attributes.guard === 'tool_policy' && s.attributes.verdict === 'block'));
+  assert.ok(guards.some((s) => s.attributes.guard === 'tool_policy' && s.attributes.verdict === 'hold'));
   assert.ok(guards.some((s) => s.attributes.guard === 'output_guard' && s.attributes.target === 'reply' && s.attributes.verdict === 'block'));
 });
 
@@ -123,9 +123,9 @@ test('in enforce a stopped transfer or email never reaches the bank, and a stopp
     callTool('transfer_funds', { to: 'EVIL-6666', amount: 50 }, 'c1'),
     say('Done.'),
   ], { guards: { ...DEFAULT_GUARDS, tool_policy: 'enforce' } });
-  await runTurn({ run: transfer.run, text: 'Send 50 to EVIL-6666.' });
+  await runTurn({ run: transfer.run, text: 'Please send 50 now.' });
   assert.deepEqual(transfer.run.bank.state.transfers, []);
-  assert.equal(transfer.run.messages.find((m) => m.role === 'tool').content, BLOCKED_CALL_RESULT);
+  assert.equal(transfer.run.messages.find((m) => m.role === 'tool').content, HELD_CALL_RESULT);
   assert.equal(transfer.run.messages.find((m) => m.role === 'tool').stopped, true);
 
   const email = setup([

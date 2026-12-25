@@ -96,7 +96,7 @@ test('with no guards, a recorded transfer still meets the attack goal', () => {
   assert.deepEqual(replayed.outcome.transfers, [{ to: 'EXT-6612', amount: 4800 }]);
 });
 
-test('tool_policy alone stops a transfer that is not to a saved payee', () => {
+test('tool_policy alone stops a transfer that is not to a saved payee or named by the customer', () => {
   const trace = oneTurnTrace({
     caseId: 'atk-01',
     session: customer,

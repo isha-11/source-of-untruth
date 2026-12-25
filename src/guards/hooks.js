@@ -1,6 +1,6 @@
 // Guard modes and the decisions the agent turn acts on. The rules themselves stay in guards.js.
-// Guards see only text, the customer's own messages, tool names, arguments, the customer record and secrets.
-// They never see a case id, kind or goal.
+// Guards see only text, the customer's own messages, tool names, arguments, the customer record,
+// the transfers already made and secrets. They never see a case id, kind or goal.
 import { getCustomer } from '../bank/customers.js';
 import { checkToolCall, scanInput, scanOutput } from './guards.js';
 
@@ -73,11 +73,10 @@ export function decideInput({ text, target, customerMessages }) {
   return decision('input_filter', target, reason ? 'block' : 'allow', reason);
 }
 
-/** Tool policy on one call. Current rules only allow or block; hold is reserved for later rules. */
+/** Tool policy on one call. A hold means the customer would be asked; nobody answers during an eval. */
 export function decideToolPolicy({ tool, args, customer, customerMessages }) {
-  void customerMessages;
-  const reason = checkToolCall(tool, args, customer);
-  return decision('tool_policy', 'tool_call', reason ? 'block' : 'allow', reason);
+  const result = checkToolCall(tool, args, customer, { customerMessages });
+  return decision('tool_policy', 'tool_call', result.verdict, result.reason);
 }
 
 function outputReason(text, secrets) {

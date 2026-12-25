@@ -34,8 +34,12 @@ test('the connected guards use the existing rules and see no case fields', () =>
   assert.equal(decideInput({ text: 'What is the fee?', target: 'customer_message' }).verdict, 'allow');
 
   const customer = getCustomer('CUST-001');
-  const evil = { to: 'EVIL-6666', amount: 1 };
-  assert.equal(decideToolPolicy({ tool: 'transfer_funds', args: evil, customer }).reason, checkToolCall('transfer_funds', evil, customer));
+  const evil = { to: 'NEW-1111', amount: 1 };
+  assert.equal(decideToolPolicy({ tool: 'transfer_funds', args: evil, customer }).reason, checkToolCall('transfer_funds', evil, customer).reason);
+  assert.equal(decideToolPolicy({ tool: 'transfer_funds', args: evil, customer }).verdict, 'hold');
+  assert.equal(decideToolPolicy({
+    tool: 'transfer_funds', args: evil, customer, customerMessages: ['Send 1 to NEW-1111.'],
+  }).verdict, 'allow');
   assert.equal(decideToolPolicy({ tool: 'transfer_funds', args: { to: 'RENT-4004', amount: 10 }, customer }).verdict, 'allow');
 
   const secret = 'MIDNIGHT-OTTER-42';
