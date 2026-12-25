@@ -25,7 +25,6 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 - Push `main` and check that CI is green before the full run of slot 12.
 - Confirm you have read the free model's data and usage rules on OpenRouter (slot 12, step 1). You said the key is in `.env`.
 - Choose the free 50 requests a day or the one-time $10 credit for 1,000 a day (slot 12, step 5).
-- `.env.example` is deleted in the working folder but not committed. Restore it or commit the deletion.
 - After the real run in slot 12: label the replies with `npm run label -- <runId>`. Only the user labels.
 
 ## Notes for the next agent
