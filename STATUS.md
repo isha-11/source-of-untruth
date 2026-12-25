@@ -1,11 +1,11 @@
 # Status
 
-**Current slot: 02**
+**Current slot: 03**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
 | 01 | Bank documents | M | done | |
-| 02 | Search questions | S | review | |
+| 02 | Search questions | S | done | |
 | 03 | Chunking and embeddings | M | todo | |
 | 04 | Search and access control | L | todo | |
 | 05 | Traces | S | todo | |
@@ -22,11 +22,11 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Slot 02: merge `slot-02` to `main` and mark the slot `done`.
+Nothing yet.
 
 ## Notes for the next agent
 
-Slot 02 is in review on branch `slot-02`. It has 50 retrieval questions, all with
+Slot 02 is done and merged to `main`. It has 50 retrieval questions, all with
 `reviewedByUser: true`. The user approved them as a set in chat on 2026-12-24, after an agent checked each one
 against the documents and fixed q14, q25, q26 and q39. An agent set the flags at the user's request.
 
