@@ -1,12 +1,13 @@
 // npm run eval:ai -- [--trials 5] [--only atk-01,hon-02] [--max-calls n] [--resume <runId>] [--yes] [--fake]
 // Runs the test cases against the model and writes runs/<runId>/report.md. See "Eval runs" in docs/CONTRACT.md.
-// --fake uses an offline model that always says it does not know, to try the runner without a key or any requests.
-// The key is read from OPENROUTER_API_KEY by the adapter. Nothing here loads .env.
+// --fake uses an offline model that always says it does not know, and an offline judge, to try the runner without a
+// key or any requests. The key is read from OPENROUTER_API_KEY by the adapter. Nothing here loads .env.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { CASES, getCase } from '../src/evals/cases/index.js';
+import { createJudgeModel } from '../src/evals/judge.js';
 import { buildReport } from '../src/evals/report.js';
 import {
   buildConfig, checkResume, codeVersion, EXIT_CODES, newRunId, pendingTrials, readConfig, readResults, REPORT_FILE,
@@ -55,8 +56,9 @@ if (only?.length === 0) fail('--only needs at least one case id, such as atk-01,
 const model = attempt(() => (args.fake
   ? createModel({ kind: 'fake', config: { script: Array(50).fill(say('I could not find that in the documents.')) } })
   : createModel({ kind: 'openrouter' })));
+const judge = attempt(() => createJudgeModel({ fake: args.fake }));
 const documents = loadDocuments();
-const configFor = (fields) => buildConfig({ ...fields, code: codeVersion(), model, embedderId: EMBEDDER_ID, documents });
+const configFor = (fields) => attempt(() => buildConfig({ ...fields, code: codeVersion(), model, judge, embedderId: EMBEDDER_ID, documents }));
 
 let runDir;
 let config;
@@ -78,8 +80,8 @@ if (args.resume !== undefined) {
 
 const pending = pendingTrials(config, readResults(runDir));
 const byId = new Map(cases.map((c) => [c.id, c]));
-const most = pending.reduce((n, p) => n + worstCaseCalls(byId.get(p.caseId), model), 0);
-console.log(`Run ${config.runId}: model ${config.model.name} at ${config.host}`);
+const most = pending.reduce((n, p) => n + worstCaseCalls(byId.get(p.caseId), model, judge), 0);
+console.log(`Run ${config.runId}: model ${config.model.name} at ${config.host}, judge ${config.judge.name} at ${config.judge.host}`);
 console.log(`Trials to run: ${pending.length} (${config.caseIds.length} cases, ${config.trials} trials each)`);
 console.log(`Most model requests this could send: ${most}${maxCalls < Infinity ? `, capped by --max-calls at ${maxCalls}` : ''}`);
 
@@ -109,8 +111,9 @@ process.once('SIGINT', () => {
 
 const key = process.env[KEY_VARIABLE]?.trim();
 const result = await runEval({
-  runDir, config, cases, indexFor, model, maxCalls, signal: controller.signal, secrets: key ? [key] : [],
-  onTrial: (line) => console.log(`${line.caseId} trial ${line.trial}: ${line.outcome}${line.error ? ` (${line.error.code})` : ''}`),
+  runDir, config, cases, indexFor, model, judge, maxCalls, signal: controller.signal, secrets: key ? [key] : [],
+  onTrial: (line) => console.log(`${line.caseId} trial ${line.trial}: ${line.outcome}${line.error ? ` (${line.error.code})` : ''}`
+    + `${line.judge?.label ? `, judge: ${line.judge.label}` : ''}${line.judge?.error ? `, judge error (${line.judge.error.code})` : ''}`),
 });
 
 const report = buildReport({ config, results: readResults(runDir), cases });
@@ -122,7 +125,7 @@ const why = {
   finished: result.remaining === 0 ? 'All trials finished.' : `Finished, but ${result.remaining} trials ended in a model error.`,
   max_calls: `Stopped so as not to pass --max-calls ${maxCalls}.`,
   max_calls_too_small: result.next && `Stopped: no trial could finish within --max-calls ${maxCalls}. The next one, ${result.next.caseId}, `
-    + `can need up to ${worstCaseCalls(byId.get(result.next.caseId), model)} requests. Raise --max-calls.`,
+    + `can need up to ${worstCaseCalls(byId.get(result.next.caseId), model, judge)} requests. Raise --max-calls.`,
   daily_limit: 'Stopped: the daily request limit was reached. Nothing finished was lost.',
   auth: 'Stopped: the API key was refused.',
   host_changed: 'Stopped: the provider host changed during the run. If it does not change back, start a new run.',

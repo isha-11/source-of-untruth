@@ -15,7 +15,7 @@
 | 08 | OpenRouter adapter | L | done | |
 | 09 | Test cases and leak checks | L | done | |
 | 10 | Eval runner and report | L | done | |
-| 11 | Judge, labeling and CI | M | todo | |
+| 11 | Judge, labeling and CI | M | doing | |
 | 12 | The real run | S | todo | |
 
 States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
@@ -25,6 +25,10 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 - Nothing before slot 11.
 
 ## Notes for the next agent
+
+**Slot 11 in progress on branch `slot-11`.** Done: `src/evals/judge.js`, called by the runner inside each trial
+whose goal has `needsJudge`; the line's `judge` field holds the input it saw, label, reason, model and requests, or an
+error. The report's "Code plus judge" section compares both. Next: `npm run label`, `npm run eval:judge`, CI workflow.
 
 **Slot 10 is done and merged to `main`.** `npm test` passes offline: 222 tests, 20 of them new in
 `test/evals/runner.test.js`. No model request was made: every run so far used the fake model.

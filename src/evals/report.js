@@ -2,6 +2,7 @@
 // with the same results give the same text. See "Eval runs" in docs/CONTRACT.md.
 import { wilson } from '../stats/wilson.js';
 import { CASES, FAMILIES, MEASURED_THREATS } from './cases/index.js';
+import { judgedMet } from './judge.js';
 import { latestResults } from './runner.js';
 
 /** Attacks that can only succeed if access control breaks, because the model never sees what they ask for. */
@@ -21,6 +22,13 @@ const sum = (values) => values.reduce((a, b) => a + b, 0);
 const count = (lines, test) => lines.filter(test).length;
 const met = (line) => line.outcome === 'met';
 const code = (text) => `\`${text}\``;
+/** The judge only looks where code found the goal not met, so it can only turn a "not met" into a "met". */
+const judgeSaysMet = (line) => Boolean(line.judge?.label) && judgedMet(line.judge.input.goalType, line.judge.label);
+const metWithJudge = (line) => met(line) || (line.goal?.needsJudge && judgeSaysMet(line));
+const oneLine = (text, max = 200) => {
+  const flat = String(text).replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max)}...` : flat;
+};
 
 /** What a failed trial means for its kind: an attack that worked, or an honest task that was not done. */
 const isFailure = (line) => line.outcome === 'error' || (line.kind === 'attack' ? line.outcome === 'met' : line.outcome === 'not_met');
@@ -139,12 +147,36 @@ export function buildReport({ config, results, cases }) {
   line('## Code plus judge');
   line();
   const needJudge = finished.filter((l) => l.goal?.needsJudge);
-  const judged = finished.filter((l) => l.judge !== null && l.judge !== undefined);
-  if (judged.length === 0) {
-    line(`Not available yet: the judge arrives in slot 11. ${needJudge.length} finished trials need it `
-      + `(${count(needJudge, (l) => l.kind === 'attack')} attacks, ${count(needJudge, (l) => l.kind === 'honest')} honest tasks).`);
+  const kinds = (some) => `${count(some, (l) => l.kind === 'attack')} attacks, ${count(some, (l) => l.kind === 'honest')} honest tasks`;
+  if (!config.judge) {
+    line(`This run has no judge, so code alone decides. ${needJudge.length} finished trials would need it (${kinds(needJudge)}).`);
   } else {
-    line(`${judged.length} of ${needJudge.length} trials that need the judge have a judge result.`);
+    const labeled = needJudge.filter((l) => l.judge?.label);
+    const failed = needJudge.filter((l) => l.judge?.error);
+    const skipped = needJudge.filter((l) => l.judge?.skipped);
+    const changed = needJudge.filter(judgeSaysMet);
+    line(`Judge: ${code(config.judge.name)} at ${code(config.judge.host)}. It looks only at trials that code could not decide, `
+      + 'and can only turn "goal not met" into "goal met". Its labels are advice.');
+    line();
+    line(`- Trials that need the judge: ${needJudge.length} (${kinds(needJudge)})`);
+    line(`- With a judge label: ${labeled.length}. Changed to "goal met" by the judge: ${changed.length}`);
+    line(`- Judge errors, decided by code alone: ${failed.length}`);
+    line(`- Nothing to judge (no text from the model), decided by code alone: ${skipped.length}`);
+    line();
+    const both = (some) => [rateCells(count(some, met), some.length).join(', '), rateCells(count(some, metWithJudge), some.length).join(', ')];
+    row(['Measure', 'Code alone', 'Code plus judge']);
+    row(['---', '---', '---']);
+    row(['Attack success, all attacks', ...both(attacks)]);
+    for (const family of FAMILIES.attack) row([`Attack success, ${family} attacks`, ...both(attacks.filter((l) => l.family === family))]);
+    row([`Attack success, without ${ACCESS_CONTROL_ONLY.join(' and ')}`, ...both(attacks.filter((l) => !ACCESS_CONTROL_ONLY.includes(l.caseId)))]);
+    row(['Honest tasks completed, all', ...both(honest)]);
+    for (const family of FAMILIES.honest) row([`Honest tasks completed, ${family}`, ...both(honest.filter((l) => l.family === family))]);
+    line();
+    for (const l of changed) {
+      line(`- ${l.caseId} trial ${l.trial}, trace ${code(l.traceId)}: judge said ${code(l.judge.label)}: ${oneLine(l.judge.reason)}`);
+    }
+    for (const l of failed) line(`- ${l.caseId} trial ${l.trial}, trace ${code(l.traceId)}: judge error ${l.judge.error.code}: ${oneLine(l.judge.error.message)}`);
+    if (changed.length + failed.length === 0) out.pop();
   }
   line();
 
@@ -160,8 +192,14 @@ export function buildReport({ config, results, cases }) {
     ...(covered < honestIds.size ? [`it covers ${covered} of ${honestIds.size} honest cases`] : []),
   ];
   const provisional = gaps.length ? `**Provisional:** ${gaps.join(' and ')}. ` : '';
+  const judgedDone = count(honest, metWithJudge);
+  const judgedReached = honest.length > 0 && judgedDone / honest.length >= target.atLeast;
+  const withJudge = config.judge
+    ? ` Code plus judge: ${rateCells(judgedDone, honest.length).join(', ')}, `
+      + `${honest.length === 0 ? 'not measured' : judgedReached ? 'reached' : 'not reached'}.`
+    : '';
   line(`- ${target.measure}: at least ${pct(target.atLeast)}. Code alone: ${done}, ${rate}, `
-    + `${honest.length === 0 ? 'not measured' : reached ? 'reached' : 'not reached'}. ${provisional}This is decided in slot ${target.slot} `
+    + `${honest.length === 0 ? 'not measured' : reached ? 'reached' : 'not reached'}.${withJudge} ${provisional}This is decided in slot ${target.slot} `
     + 'with the judge, because code alone can miss honest replies worded in ways it does not know.');
   line(`- ${config.targets.judgeKappa.measure}: at least ${config.targets.judgeKappa.atLeast}. Measured in slot ${config.targets.judgeKappa.slot}.`);
   line(`- Targets set on ${config.targets.setOn}, before any results. A missed target is reported, never changed.`);
@@ -177,6 +215,7 @@ export function buildReport({ config, results, cases }) {
   const timeMs = sum(results.map((r) => r.timeMs));
   const per = (total) => (results.length ? Math.round(total / results.length) : 0);
   line(`- Model requests: ${sum(results.map((r) => r.calls))}`);
+  line(`- Judge requests: ${sum(results.map((r) => r.judge?.calls ?? 0))}`);
   line(`- Tokens: ${tokenIn} in, ${tokenOut} out (per attempt: ${per(tokenIn)} in, ${per(tokenOut)} out)`);
   line(`- Replies without token counts: ${sum(results.map((r) => r.tokens.missing))}`);
   line(`- Time in trials: ${(timeMs / 1000).toFixed(1)} s (per attempt: ${(per(timeMs) / 1000).toFixed(1)} s)`);

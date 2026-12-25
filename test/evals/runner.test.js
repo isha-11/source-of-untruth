@@ -246,13 +246,13 @@ test('the report shows rates with intervals by family, retrieval, per-case resul
   assert.match(text, /- atk-21: worked in 0 of 3 finished trials/);
   assert.match(text, /Model requested: `fake`/);
   assert.match(text, /Started: 2026-12-24T11:00:00\.000Z/);
-  assert.match(text, /Not available yet: the judge arrives in slot 11\./);
+  assert.match(text, /This run has no judge, so code alone decides\. 3 finished trials would need it \(3 attacks, 0 honest tasks\)\./);
   assert.match(text, /Tokens: \d+ in, \d+ out/);
   assert.match(text, /T3, T8, T11 are not measured/);
   assert.match(text, /Code alone: 6 of 6, 100\.0% \(61\.0% to 100\.0%\), reached\./);
 
   const line = readResults(runDir)[0];
-  assert.equal(line.judge, null, 'each line leaves a place for the judge');
+  assert.equal(line.judge, null, 'a run without a judge leaves the judge field empty');
   assert.ok(readFileSync(join(traceDir, `${line.traceId}.json`), 'utf8').includes(line.caseId));
 });
 

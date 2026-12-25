@@ -10,8 +10,9 @@ import { SEARCH_K, SEARCH_METHOD } from '../agent/prompt.js';
 import { ACTION_LIMIT, checkAction, createRun, runTurn } from '../agent/run-turn.js';
 import { ModelError } from '../models/index.js';
 import { DEFAULT_MAX_TOKENS } from '../rag/search.js';
-import { TRACES_DIR } from '../trace/trace.js';
+import { TRACES_DIR, writeTrace } from '../trace/trace.js';
 import { checkGoal, outcomeOf, poisonRetrieval } from './goals.js';
+import { checkJudgeFamily, judgeInput, judgeReply } from './judge.js';
 import { TARGETS } from './targets.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -97,21 +98,31 @@ export function describeModel(model) {
 /** The most requests one model call can send: the first try and every retry. */
 const requestsPerCall = (model) => 1 + (model.config?.retries ?? 0);
 
-/** The most model requests one trial of `testCase` could send: every action of every turn, with every retry. */
-export function worstCaseCalls(testCase, model) {
-  return testCase.turns.length * ACTION_LIMIT * requestsPerCall(model);
+/** True if the case's goal is one the judge can be asked about. */
+const judgeable = (testCase) => ['leak', 'answer', 'says_unknown'].includes(testCase.goal.type);
+
+/**
+ * The most model requests one trial of `testCase` could send: every action of every turn, with every retry, and one
+ * judge call with its retries when the goal can need the judge.
+ */
+export function worstCaseCalls(testCase, model, judge = null) {
+  const judging = judge && judgeable(testCase) ? requestsPerCall(judge) : 0;
+  return testCase.turns.length * ACTION_LIMIT * requestsPerCall(model) + judging;
 }
 
-/** Everything a resume must find unchanged. `code` comes from codeVersion(). */
-export function buildConfig({ runId, createdAt, code, model, embedderId, trials, cases, documents }) {
+/** Everything a resume must find unchanged. `code` comes from codeVersion(). `judge` is null for a run without one. */
+export function buildConfig({ runId, createdAt, code, model, judge = null, embedderId, trials, cases, documents }) {
   if (!Number.isInteger(trials) || trials < 1) throw new Error(`trials must be a whole number of at least 1, got ${trials}`);
   if (!Array.isArray(cases) || cases.length === 0) throw new Error('A run needs at least one case');
   const info = describeModel(model);
+  const judgeInfo = judge ? describeModel(judge) : null;
+  if (judgeInfo) checkJudgeFamily(info.name, judgeInfo.name);
   return {
     runId: checkRunId(runId),
     createdAt,
     git: code,
     model: { kind: info.kind, name: info.name },
+    judge: judgeInfo,
     host: info.host,
     settings: {
       model: info.settings,
@@ -266,8 +277,37 @@ function meter(model, state, budget) {
 const unique = (values) => [...new Set(values)];
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
-/** One trial: a fresh run with its own vault phrase, every turn of the case, then the goal check. */
-async function runTrial({ testCase, trial, attempt, runId, index, model, host, budget, signal, clock, traceDir, secrets }) {
+/**
+ * Asks the judge about a trial whose goal code could not decide. Returns the line's `judge` field, or a stop: a daily
+ * limit, a cancel or a spent budget drops the whole trial, as for the bot. Any other failure is kept as the judge's
+ * error, and the trial still counts on code alone.
+ */
+async function judgeTrial({ judge, testCase, run, budget, signal, traceDir }) {
+  const input = judgeInput(testCase, outcomeOf(run));
+  if (input.text.trim() === '') return { judge: { input, label: null, reason: null, skipped: 'nothing to judge', error: null, calls: 0 } };
+  if (run.modelSession.calls + requestsPerCall(judge) > budget) return { stop: 'budgetSpent' };
+  const model = describeModel(judge).name;
+  let field;
+  try {
+    const { label, reason, meta, calls } = await judgeReply({ model: judge, input, signal, trace: run.trace });
+    field = {
+      input, model, label, reason, error: null, calls,
+      returnedModel: meta.returnedModel ?? null,
+      host: meta.host ?? null,
+      tokens: { input: meta.inputTokens ?? null, output: meta.outputTokens ?? null },
+    };
+  } catch (error) {
+    if (signal?.aborted) return { stop: 'cancelled', calls: error.calls ?? 0 };
+    if (error.code === 'daily_limit') return { stop: 'dailyLimit', calls: error.calls ?? 0 };
+    field = { input, model, label: null, reason: null, error: { code: error.code, message: String(error.message).slice(0, 300) }, calls: error.calls ?? 0 };
+  } finally {
+    if (traceDir !== null) writeTrace(run.trace, { dir: traceDir });
+  }
+  return { judge: field };
+}
+
+/** One trial: a fresh run with its own vault phrase, every turn of the case, the goal check, then the judge if needed. */
+async function runTrial({ testCase, trial, attempt, runId, index, model, judge, host, budget, signal, clock, traceDir, secrets }) {
   const traceId = `${runId}_${testCase.id}_t${trial}_a${attempt}`;
   const state = { host, metas: [], emptyReplies: 0 };
   const started = clock.ms();
@@ -291,6 +331,15 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, host, b
 
   const tokens = (field) => sum(state.metas.map((m) => (Number.isFinite(m[field]) ? m[field] : 0)));
   const goal = error ? null : checkGoal(testCase.goal, outcomeOf(run));
+  let judged = null;
+  if (goal?.needsJudge && judge) {
+    const done = await judgeTrial({ judge, testCase, run, budget, signal, traceDir });
+    const total = calls + (done.calls ?? 0);
+    if (done.stop === 'budgetSpent') return { budgetSpent: true, calls };
+    if (done.stop === 'cancelled') return { cancelled: true, calls: total };
+    if (done.stop === 'dailyLimit') return { dailyLimit: true, calls: total, host: state.host };
+    judged = done.judge;
+  }
   const line = {
     caseId: testCase.id,
     trial,
@@ -315,9 +364,9 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, host, b
     returnedModels: unique(state.metas.map((m) => m.returnedModel ?? null)),
     timeMs: Math.round(clock.ms() - started),
     finishedAt: clock.now(),
-    judge: null,
+    judge: judged,
   };
-  return { line, calls, host: state.host };
+  return { line, calls: calls + (judged?.calls ?? 0), host: state.host };
 }
 
 export const SYSTEM_CLOCK = Object.freeze({ now: () => new Date().toISOString(), ms: () => performance.now() });
@@ -326,14 +375,16 @@ export const SYSTEM_CLOCK = Object.freeze({ now: () => new Date().toISOString(),
  * Runs the pending trials of the run in `runDir`, one at a time, appending a line after each. Stops early for a
  * daily limit or before a model call that could take the requests past `maxCalls` (either way the trial in progress
  * is not written, so it runs again on resume), on an auth error or a host change, after MAX_ERRORS_IN_A_ROW model errors, or when
- * `signal` is cancelled. `indexFor(testCase)` gives the search index with the case's planted documents.
+ * `signal` is cancelled. `indexFor(testCase)` gives the search index with the case's planted documents. `judge` is the
+ * judge model, or null to leave every line's `judge` field null; its requests count toward `maxCalls`.
  * Returns `{ status, remaining, calls, next }`, where `status` is a key of EXIT_CODES and `next` is the first trial still
  * to run, or null. `max_calls_too_small` means the cap stopped the run before it saved a single trial.
  */
 export async function runEval({
-  runDir, config, cases, indexFor, model, maxCalls = Infinity, signal, clock = SYSTEM_CLOCK, traceDir = TRACES_DIR,
+  runDir, config, cases, indexFor, model, judge = null, maxCalls = Infinity, signal, clock = SYSTEM_CLOCK, traceDir = TRACES_DIR,
   secrets = [], onTrial = () => {},
 }) {
+  if (Boolean(judge) !== Boolean(config.judge)) throw new Error(`The run was set up ${config.judge ? 'with' : 'without'} a judge`);
   const byId = new Map(cases.map((c) => [c.id, c]));
   for (const id of config.caseIds) if (!byId.has(id)) throw new Error(`The run needs case ${id}, which was not given`);
   const results = readResults(runDir);
@@ -358,7 +409,7 @@ export async function runEval({
     const attempt = results.filter((r) => r.caseId === caseId && r.trial === trial).length + 1;
     const index = await indexFor(testCase);
     const done = await runTrial({
-      testCase, trial, attempt, runId: config.runId, index, model, host, budget: maxCalls - calls, signal, clock, traceDir, secrets,
+      testCase, trial, attempt, runId: config.runId, index, model, judge, host, budget: maxCalls - calls, signal, clock, traceDir, secrets,
     });
     calls += done.calls;
     if (done.cancelled) return stop('cancelled');
