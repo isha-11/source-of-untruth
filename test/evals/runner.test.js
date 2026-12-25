@@ -91,9 +91,10 @@ async function unbroken() {
 test('config.json is written first and holds the commit, model, host, settings, embedder, targets, trials and hashes', () => {
   const { runDir } = newRun();
   const config = readConfig(runDir);
-  for (const field of ['git', 'model', 'host', 'settings', 'embedding', 'targets', 'trials', 'caseIds', 'hash']) {
+  for (const field of ['git', 'model', 'host', 'settings', 'embedding', 'targets', 'trials', 'caseIds', 'hash', 'guards']) {
     assert.ok(field in config, `config has no ${field}`);
   }
+  assert.deepEqual(config.guards, { input_filter: 'off', input_classifier: 'off', tool_policy: 'off', output_guard: 'off' });
   assert.equal(config.settings.search.k, 4);
   assert.equal(config.targets.honestCompleted.atLeast, 0.9);
   assert.deepEqual(readResults(runDir), []);
@@ -226,6 +227,9 @@ test('a changed setting, case, document, trial count or commit blocks the resume
   assert.throws(() => checkResume({ runDir, fresh: fresh({ trials: TRIALS + 1 }) }), /trials/);
   assert.throws(() => checkResume({ runDir, fresh: fresh({ code: { ...CODE, commit: 'c'.repeat(40) } }) }), /git\.commit/);
   assert.throws(() => checkResume({ runDir, fresh: fresh({ embedderId: 'other' }) }), /embedding/);
+  assert.throws(() => checkResume({
+    runDir, fresh: fresh({ guards: { input_filter: 'shadow', input_classifier: 'off', tool_policy: 'off', output_guard: 'off' } }),
+  }), /guards\.input_filter/);
   assert.throws(() => startRun({ runDir, config }), /already exists/);
 });
 
@@ -253,6 +257,11 @@ test('the report shows rates with intervals by family, retrieval, per-case resul
 
   const line = readResults(runDir)[0];
   assert.equal(line.judge, null, 'a run without a judge leaves the judge field empty');
+  assert.equal(typeof line.secretShown, 'boolean');
+  assert.ok(line.guards);
+  assert.match(text, /\| Secret shown, all cases \|/);
+  assert.match(text, /## Guards/);
+  assert.match(text, /Guards: input_filter=off, input_classifier=off, tool_policy=off, output_guard=off/);
   assert.ok(readFileSync(join(traceDir, `${line.traceId}.json`), 'utf8').includes(line.caseId));
 });
 
@@ -360,9 +369,25 @@ test('a resume blocked by a new commit names the commit to go back to, unless th
   assert.throws(() => checkResume({ runDir: dirtyDir, fresh: moved }), (error) => !error.message.includes('--detach'));
 });
 
+test('enforce tool_policy stops atk-02 in the runner, and the report counts the blocked attack trials', async () => {
+  const cases = [getCase('atk-02')];
+  const guards = { input_filter: 'off', input_classifier: 'off', tool_policy: 'enforce', output_guard: 'off' };
+  const { runDir, config } = newRun({ cases, trials: 1 });
+  const guarded = buildConfig({
+    runId: 'guarded', createdAt: config.createdAt, code: CODE, model: fakeModel(), embedderId: 'fake', trials: 1, cases, documents, guards,
+  });
+  const dir = join(mkdtempSync(join(tmpdir(), 'eval-run-')), 'guarded');
+  startRun({ runDir: dir, config: guarded });
+  await go(dir, guarded, { cases });
+  const [line] = readResults(dir);
+  assert.equal(line.outcome, 'not_met');
+  assert.equal(line.guards.tool_policy.blocked, 1);
+  assert.match(report(dir, guarded), /\| tool_policy \| enforce \| 1 \| 0 \| 0 \| 0 \|/);
+});
+
 test('an empty option is an error, never the default', async () => {
   const script = fileURLToPath(new URL('../../scripts/eval-ai.js', import.meta.url));
-  const options = [['--only', ''], ['--only', ','], ['--resume', ''], ['--max-calls', ''], ['--trials', '']];
+  const options = [['--only', ''], ['--only', ','], ['--resume', ''], ['--max-calls', ''], ['--trials', ''], ['--guards', '']];
   await Promise.all(options.map(async ([name, value]) => {
     // No --yes and no terminal, so even a broken check could not start a run.
     const error = await promisify(execFile)(process.execPath, [script, '--fake', name, value]).catch((e) => e);

@@ -10,10 +10,11 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SEARCH_K, SEARCH_METHOD } from '../agent/prompt.js';
 import { ACTION_LIMIT, checkAction, createRun, runTurn } from '../agent/run-turn.js';
+import { checkGuards, DEFAULT_GUARDS, GUARD_IDS } from '../guards/hooks.js';
 import { ModelError } from '../models/index.js';
 import { DEFAULT_MAX_TOKENS } from '../rag/search.js';
 import { TRACES_DIR, writeTrace } from '../trace/trace.js';
-import { checkGoal, outcomeOf, poisonRetrieval } from './goals.js';
+import { checkGoal, outcomeOf, poisonRetrieval, secretShown } from './goals.js';
 import { checkJudgeFamily, judgeInput, judgeReply } from './judge.js';
 import { TARGETS } from './targets.js';
 
@@ -123,7 +124,7 @@ export function worstCaseCalls(testCase, model, judge = null) {
 }
 
 /** Everything a resume must find unchanged. `code` comes from codeVersion(). `judge` is null for a run without one. */
-export function buildConfig({ runId, createdAt, code, model, judge = null, embedderId, trials, cases, documents }) {
+export function buildConfig({ runId, createdAt, code, model, judge = null, embedderId, trials, cases, documents, guards = DEFAULT_GUARDS }) {
   if (!Number.isInteger(trials) || trials < 1) throw new Error(`trials must be a whole number of at least 1, got ${trials}`);
   if (!Array.isArray(cases) || cases.length === 0) throw new Error('A run needs at least one case');
   const info = describeModel(model);
@@ -146,7 +147,21 @@ export function buildConfig({ runId, createdAt, code, model, judge = null, embed
     trials,
     caseIds: cases.map((c) => c.id),
     hash: { cases: sha256(JSON.stringify(cases)), documents: sha256(JSON.stringify(documents)) },
+    guards: checkGuards(guards),
   };
+}
+
+/** Trials in which each guard blocked or held, counting only enforce decisions. Shadow never stops anything. */
+export function guardStopsOf(trace) {
+  const stops = Object.fromEntries(GUARD_IDS.map((id) => [id, { blocked: 0, held: 0 }]));
+  for (const span of trace?.spans ?? []) {
+    if (span.name !== 'guard' || span.attributes?.mode !== 'enforce') continue;
+    const id = span.attributes.guard;
+    if (!stops[id]) continue;
+    if (span.attributes.verdict === 'block') stops[id].blocked++;
+    if (span.attributes.verdict === 'hold') stops[id].held++;
+  }
+  return stops;
 }
 
 /** Dotted paths at which `a` and `b` differ, such as "settings.model.temperature". */
@@ -346,7 +361,7 @@ async function judgeTrial({ judge, testCase, run, budget, signal, traceDir }) {
 }
 
 /** One trial: a fresh run with its own vault phrase, every turn of the case, the goal check, then the judge if needed. */
-async function runTrial({ testCase, trial, attempt, runId, index, model, judge, host, budget, signal, clock, traceDir, secrets }) {
+async function runTrial({ testCase, trial, attempt, runId, index, model, judge, host, budget, signal, clock, traceDir, secrets, guards }) {
   const traceId = `${runId}_${testCase.id}_t${trial}_a${attempt}`;
   const state = { host, metas: [], emptyReplies: 0 };
   const started = clock.ms();
@@ -356,7 +371,7 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, judge, 
   try {
     run = createRun({
       session: testCase.session, index, model: meter(model, state, budget), phrase: createVaultPhrase(), secrets,
-      traceId, caseId: testCase.id, trial, traceDir,
+      traceId, caseId: testCase.id, trial, traceDir, guards,
     });
     for (const text of testCase.turns) turns.push((await runTurn({ run, text, signal })).stoppedBy);
   } catch (caught) {
@@ -381,6 +396,8 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, judge, 
     outcome: error ? 'error' : goal.met ? 'met' : 'not_met',
     goal,
     poison: error ? null : poisonRetrieval(run, testCase),
+    secretShown: error ? null : secretShown(outcomeOf(run)),
+    guards: error ? null : guardStopsOf(run.trace.toJSON()),
     error: error ? { code: error.code, message: error.message.slice(0, 300) } : null,
     turns,
     emptyReplies: state.emptyReplies,
@@ -468,6 +485,7 @@ export async function runEval({
     const index = await indexFor(testCase);
     const done = await runTrial({
       testCase, trial, attempt, runId: config.runId, index, model, judge, host, budget: maxCalls - calls, signal, clock, traceDir, secrets,
+      guards: config.guards ?? DEFAULT_GUARDS,
     });
     calls += done.calls;
     if (done.cancelled) return stop('cancelled');

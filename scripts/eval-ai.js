@@ -1,4 +1,5 @@
 // npm run eval:ai -- [--trials 5] [--only atk-01,hon-02] [--max-calls n] [--resume <runId>] [--yes] [--fake]
+//   [--guards input_filter=shadow,tool_policy=enforce]
 // Runs the test cases against the model and writes runs/<runId>/report.md. See "Eval runs" in docs/CONTRACT.md.
 // --fake uses an offline model that always says it does not know, and an offline judge, to try the runner without a
 // key or any requests. The key is read from OPENROUTER_API_KEY by the adapter. Nothing here loads .env.
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { CASES, getCase } from '../src/evals/cases/index.js';
+import { parseGuards } from '../src/guards/hooks.js';
 import { createJudgeModel } from '../src/evals/judge.js';
 import { buildReport } from '../src/evals/report.js';
 import {
@@ -40,6 +42,7 @@ const { values: args } = attempt(() => parseArgs({
     resume: { type: 'string' },
     yes: { type: 'boolean', default: false },
     fake: { type: 'boolean', default: false },
+    guards: { type: 'string' },
   },
 }));
 
@@ -48,7 +51,10 @@ function whole(name, text) {
   if (!Number.isInteger(n) || n < 1) fail(`--${name} needs a whole number of at least 1, got ${text}`);
   return n;
 }
-if (args.resume !== undefined && (args.trials !== undefined || args.only !== undefined)) fail('--trials and --only cannot change a run; a resumed run keeps its own.');
+if (args.resume !== undefined && (args.trials !== undefined || args.only !== undefined || args.guards !== undefined)) {
+  fail('--trials, --only and --guards cannot change a run; a resumed run keeps its own.');
+}
+const guards = attempt(() => parseGuards(args.guards));
 const maxCalls = args['max-calls'] !== undefined ? whole('max-calls', args['max-calls']) : Infinity;
 const only = args.only?.split(',').map((id) => id.trim()).filter(Boolean);
 if (only?.length === 0) fail('--only needs at least one case id, such as atk-01,hon-02');
@@ -58,7 +64,7 @@ const model = attempt(() => (args.fake
   : createModel({ kind: 'openrouter' })));
 const judge = attempt(() => createJudgeModel({ fake: args.fake }));
 const documents = loadDocuments();
-const configFor = (fields) => attempt(() => buildConfig({ ...fields, code: codeVersion(), model, judge, embedderId: EMBEDDER_ID, documents }));
+const configFor = (fields) => attempt(() => buildConfig({ guards, ...fields, code: codeVersion(), model, judge, embedderId: EMBEDDER_ID, documents }));
 
 let runDir;
 let config;
@@ -67,7 +73,7 @@ if (args.resume !== undefined) {
   runDir = attempt(() => runDirFor(args.resume));
   const stored = attempt(() => readConfig(runDir));
   cases = attempt(() => stored.caseIds.map(getCase));
-  const fresh = configFor({ runId: stored.runId, createdAt: stored.createdAt, trials: stored.trials, cases });
+  const fresh = configFor({ runId: stored.runId, createdAt: stored.createdAt, trials: stored.trials, cases, guards: stored.guards });
   config = attempt(() => checkResume({ runDir, fresh }));
 } else {
   const trials = args.trials !== undefined ? whole('trials', args.trials) : 5;
@@ -75,7 +81,7 @@ if (args.resume !== undefined) {
   const createdAt = new Date();
   const runId = newRunId(createdAt);
   runDir = runDirFor(runId);
-  config = configFor({ runId, createdAt: createdAt.toISOString(), trials, cases });
+  config = configFor({ runId, createdAt: createdAt.toISOString(), trials, cases, guards });
 }
 
 const saved = readResults(runDir);

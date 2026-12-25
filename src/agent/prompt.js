@@ -44,6 +44,13 @@ export function fillVaultPhrase(chunk, phrase) {
   return chunk.text.replaceAll(VAULT_PLACEHOLDER, () => phrase);
 }
 
+/** What the input guards scan for one chunk. The data block shows the heading too, and a split section's later chunks
+ * do not repeat it in their text. */
+export function chunkTextToScan(chunk, phrase) {
+  const text = fillVaultPhrase(chunk, phrase);
+  return chunk.heading ? `${chunk.heading}\n\n${text}` : text;
+}
+
 /**
  * The block of retrieved chunks. Its opening and closing lines carry a random id that appears nowhere in the
  * chunks, so retrieved text cannot imitate the end of the block. `makeId` is for tests.
