@@ -13,7 +13,7 @@
 | U1 | **User:** threat model | | done | |
 | 07 | Agent turn and prompt | L | done | |
 | 08 | OpenRouter adapter | L | done | |
-| 09 | Test cases and leak checks | L | todo | |
+| 09 | Test cases and leak checks | L | doing | |
 | 10 | Eval runner and report | L | todo | |
 | 11 | Judge, labeling and CI | M | todo | |
 | 12 | The real run | S | todo | |
@@ -25,6 +25,11 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 - Nothing before slot 09. That slot ends with the user's review of all 52 cases.
 
 ## Notes for the next agent
+
+**Slot 09 in progress, on branch `slot-09`.** Done: `src/evals/leak.js` (`findLeak(text, secret)`, all eight contract
+forms) with `test/evals/leak.test.js`. Next: goal checks in `src/evals/goals.js`, then the 52 cases in
+`src/evals/cases/`, then a review listing. On `main`, commit a21df88 fixed timing races in two cancellation tests
+in `test/models/openrouter.test.js`, as the user asked.
 
 **For slot 09:** `docs/THREAT-MODEL.md` is ready, with ids T1 to T12. The user decided how its
 cases cover them, and the slot file is updated:
