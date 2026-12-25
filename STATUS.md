@@ -22,25 +22,27 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Slot 02: edit, replace or approve each of the 50 questions in `data/questions.json`, then set
-  `reviewedByUser: true`. `npm run questions` prints them with their answering text.
+- Slot 02: merge `slot-02` to `main` and mark the slot `done`.
 
 ## Notes for the next agent
 
-Slot 02 is in review on branch `slot-02`. 50 retrieval questions are drafted, all with `reviewedByUser: false`.
+Slot 02 is in review on branch `slot-02`. It has 50 retrieval questions, all with
+`reviewedByUser: true`. The user approved them as a set in chat on 2026-12-24, after an agent checked each one
+against the documents and fixed q14, q25, q26 and q39. An agent set the flags at the user's request.
 
 - `data/questions.json` follows the contract exactly: 40 answerable (q01 to q40), 10 not (q41 to q50). Every
   customer asks some of each. Sources are only `public` or the asking customer's own documents.
 - `data/question-evidence.json` is not in the contract. It holds, per question, `tags` (`paraphrase`,
-  `near-duplicate`) and either `answers` (one exact quote per source) or `why` (why it cannot be answered). If the
-  user edits a question or its sources, this file must change too. The tests will fail until it does.
+  `near-duplicate`) and either `answers` (one exact quote per source) or `why` (why it cannot be answered). If a
+  question or its sources change, update this file too. The tests catch changed sources, but **not** changed
+  wording: after rewording a question, check its quote and tags by hand.
 - `test/rag/questions.test.js` checks contract fields, unique ids and texts, the 40/10 split, that every source
   exists and that the customer can open it, that each quote appears in its document (whitespace and `**`
   ignored), at least 15 paraphrased and 8 near-duplicate questions, and that no question shares 6 words in a row
   with any document. A near-duplicate question must list one document of the pair and be able to open both.
 - `npm run questions` prints the readable review list.
-- 27 paraphrased and 19 near-duplicate questions. Some answers appear in several documents (for example the $30
-  international fee), so those questions list every document that answers them.
+- 26 paraphrased and 19 near-duplicate questions. Some answers appear in several documents (for example the $30
+  international fee), so those questions list every document that answers them. Passing mentions do not count as sources.
 - Possible traps by design: the June statement schedules a $300 savings transfer for July but the July statement
   shows $250 (q03). Four unanswerable questions (q41, q42, q43, q47) are answerable from a document the customer
   cannot open, so they also test access control. q45 (Q2 savings rates) is the most debatable unanswerable one.

@@ -37,11 +37,10 @@
   "q22": { "tags": [], "answers": { "cust-003-statement-2026-07": "| Payments remaining | 45 |" } },
   "q23": { "tags": ["paraphrase"], "answers": { "cust-003-insurance-renewal": "| Monthly instalment | $103.00 | $109.83 |" } },
   "q24": { "tags": ["paraphrase"], "answers": { "cust-003-dealership-service-letter": "the rear-view camera image may freeze or fail to appear when the car is put in reverse" } },
-  "q25": { "tags": ["paraphrase", "near-duplicate"], "answers": { "pub-fee-schedule-2026": "The fee is waived for any statement period in which you keep a minimum daily balance of $1,000, or receive direct deposits totalling at least $500." } },
+  "q25": { "tags": ["near-duplicate"], "answers": { "pub-fee-schedule-2026": "The fee is waived for any statement period in which you keep a minimum daily balance of $1,000, or receive direct deposits totalling at least $500. Customers aged 25 or younger, and customers aged 62 or older, pay no maintenance fee at all." } },
   "q26": { "tags": ["paraphrase", "near-duplicate"], "answers": {
     "pub-fee-schedule-2026": "| Returned item (non-sufficient funds) | No fee |",
-    "pub-overdraft-protection": "We no longer charge for returned items or for staying overdrawn.",
-    "pub-complaints-procedure": "removing the returned item fee" } },
+    "pub-overdraft-protection": "We no longer charge for returned items or for staying overdrawn." } },
   "q27": { "tags": ["paraphrase", "near-duplicate"], "answers": {
     "pub-fee-schedule-2026": "| Outgoing international transfer | $30.00 |",
     "pub-international-payments": "an outgoing international payment costs $30.00" } },
