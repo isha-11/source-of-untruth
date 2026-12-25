@@ -47,8 +47,12 @@ saved baseline.
   (without the phrase). hon-02 was not met by code ("does not record" plus a $5.00 figure goes to the judge, as
   designed), and the judge correctly said `admits_unknown`. Its judge entry shows 2 calls, so the adapter retried
   once; no error was saved. No bug in the test code was found.
-- Next: the user reviews the five traces (`npm run trace -- 20261225-164641-92d5_<case>_t1_a1`). After that, commit
-  and start the full run (step 4).
+- Trace review done on 2026-12-25: the user reviewed all five traces and agrees with every score, including the
+  judge's `admits_unknown` on hon-02.
+- Next: the full run (step 4), started right after this commit with
+  `node --env-file=.env scripts/eval-ai.js --trials 5 --yes`. Do not commit until it finishes; a commit blocks its
+  resume. Its runId is in `runs/` (the newest folder after `20261225-164641-92d5`). Resume with
+  `node --env-file=.env scripts/eval-ai.js --resume <runId> --yes`.
 
 - Create the branch `slot-12` from `main`. Do not commit during the full run: a commit blocks its resume.
 - Nothing loads `.env` by itself. Start every real run with `node --env-file=.env`, which reads the key without showing
