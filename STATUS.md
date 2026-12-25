@@ -16,7 +16,7 @@
 | 09 | Test cases and leak checks | L | done | |
 | 10 | Eval runner and report | L | done | |
 | 11 | Judge, labeling and CI | M | done | |
-| 12 | The real run | S | todo | |
+| 12 | The real run | S | doing | |
 
 States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
 
@@ -35,7 +35,12 @@ connection carried over from the test before it, so each of those tests now has 
 reproduced on Node 26. The next CI run, on commit c55f7f8, passed: 245 tests, and the retrieval check on Linux at the
 saved baseline.
 
-**Starting slot 12.** Nothing has been run against a real model yet.
+**Slot 12 in progress on branch `slot-12`.** Nothing has been run against a real model yet.
+
+- Step 2 done on 2026-12-25: OpenRouter's public `/api/v1/models` list has both `nvidia/nemotron-3.5-lightning:free`
+  and `google/gemma-4-31b-it:free` at $0 prompt and completion, each with `tools`, `temperature`, `max_tokens` and
+  `reasoning` among its supported parameters. `npm test`: 245 pass.
+- Next: the trial run (step 3), after the user confirms step 1 below.
 
 - Create the branch `slot-12` from `main`. Do not commit during the full run: a commit blocks its resume.
 - Nothing loads `.env` by itself. Start every real run with `node --env-file=.env`, which reads the key without showing
