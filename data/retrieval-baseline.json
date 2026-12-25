@@ -1,0 +1,25 @@
+{
+  "embedder": "Xenova/bge-small-en-v1.5@ea104dacec62c0de699686887e3f920caeb4f3e3/q8/cls/normalized",
+  "maxTokens": 450,
+  "questions": 40,
+  "scores": {
+    "keyword": {
+      "questions": 40,
+      "recallAt3": 0.7125,
+      "recallAt5": 0.8,
+      "mrr": 0.49763888888888885
+    },
+    "embedding": {
+      "questions": 40,
+      "recallAt3": 0.95,
+      "recallAt5": 0.975,
+      "mrr": 0.8104166666666666
+    },
+    "combined": {
+      "questions": 40,
+      "recallAt3": 0.9,
+      "recallAt5": 0.9875,
+      "mrr": 0.7104166666666666
+    }
+  }
+}

@@ -22,8 +22,8 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Slot 06: choose the chunk size (250 or 450) from `npm run eval:retrieval`, then run
-  `npm run eval:retrieval -- --save <size>` to write `data/retrieval-baseline.json`. No baseline is saved yet.
+- Slot 06: review and merge. The user chose a chunk limit of 450, and its scores are saved in
+  `data/retrieval-baseline.json` (combined recall at 3 0.9, recall at 5 0.9875, MRR 0.710).
 
 ## Notes for the next agent
 
