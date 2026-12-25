@@ -11,6 +11,7 @@
     "test": "node --test \"test/**/*.test.js\"",
     "documents": "node scripts/documents-table.js",
     "questions": "node scripts/questions-list.js",
+    "cases": "node scripts/cases-list.js",
     "check:embedder": "node scripts/check-embedder.js",
     "trace": "node scripts/trace.js",
     "eval:retrieval": "node scripts/eval-retrieval.js"
