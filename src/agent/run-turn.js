@@ -4,11 +4,11 @@ import { createBank } from '../bank/bank.js';
 import { getCustomer } from '../bank/customers.js';
 import {
   BLOCKED_CALL_RESULT, BLOCKED_MESSAGE_REPLY, BLOCKED_REPLY, HELD_CALL_RESULT, callArgumentText, checkGuards,
-  customerFor, decideInput, decideOutput, decideToolPolicy, DEFAULT_GUARDS,
+  customerFor, DECIDERS, DEFAULT_GUARDS,
 } from '../guards/hooks.js';
 import { checkSession } from '../rag/access.js';
 import { TRACES_DIR, createTrace, writeTrace } from '../trace/trace.js';
-import { SEARCH_K, SEARCH_METHOD, TOOLS, buildSystemPrompt, buildUserMessage, createPromptMarker, fillVaultPhrase } from './prompt.js';
+import { SEARCH_K, SEARCH_METHOD, TOOLS, buildSystemPrompt, buildUserMessage, chunkTextToScan, createPromptMarker } from './prompt.js';
 
 export const ACTION_LIMIT = 6;
 
@@ -36,6 +36,7 @@ export function createRun({
     phrase,
     marker,
     guards: checkGuards(guards),
+    decide: DECIDERS,
     customer: customerFor({ customerId }),
     system: buildSystemPrompt({ customer: getCustomer(customerId), marker }),
     trace: createTrace({ traceId, session: { customerId, profile }, caseId, trial, vaultPhrase: phrase, secrets }),
@@ -77,9 +78,20 @@ async function modelStep(run, parent, signal) {
   }
 }
 
-function recordGuard(run, parent, id, decision) {
+/**
+ * Runs one guard check, unless that guard is off, and records it. `decide` returns the decision. A rule that throws, as
+ * on arguments that cannot be turned into text, counts as a block: a guard that could not check something must not let
+ * it through, and must not end the run.
+ */
+function guardStep(run, parent, id, target, decide) {
   const mode = run.guards[id];
-  if (mode === 'off') return { stop: false, decision };
+  if (mode === 'off') return { stop: false, decision: null };
+  let decision;
+  try {
+    decision = decide();
+  } catch (error) {
+    decision = { guard: id, target, verdict: 'block', reason: `The rule failed: ${error?.message ?? String(error)}` };
+  }
   const span = run.trace.startSpan('guard', {
     guard: id, mode, target: decision.target, verdict: decision.verdict, reason: decision.reason,
   }, { parent });
@@ -111,6 +123,12 @@ function replyStep(run, text) {
   return text;
 }
 
+/** A fixed reply sent in place of the model's. `stopped` keeps it from counting as something the model said. */
+function stoppedReply(run, text) {
+  run.messages.push({ role: 'assistant', content: text, stopped: true });
+  return text;
+}
+
 /**
  * Search, build the prompt, then ask the model and run its tool calls until it sends a message, up to
  * ACTION_LIMIT actions. A cancelled `signal` rejects with its reason, and no tool runs after cancellation.
@@ -124,21 +142,20 @@ export async function runTurn({ run, text, signal }) {
     const hits = await searchStep(run, text, request);
     signal?.throwIfAborted();
 
-    const messageCheck = recordGuard(run, request, 'input_filter', decideInput({
+    const messageCheck = guardStep(run, request, 'input_filter', 'customer_message', () => run.decide.input({
       text, target: 'customer_message', customerMessages: run.customerMessages,
     }));
     run.customerMessages.push(text);
     if (messageCheck.stop) {
-      const reply = replyStep(run, BLOCKED_MESSAGE_REPLY);
+      const reply = stoppedReply(run, BLOCKED_MESSAGE_REPLY);
       request.end({ stoppedBy: 'guard', actions, reply });
       return { reply, stoppedBy: 'guard' };
     }
 
     const kept = [];
     for (const hit of hits) {
-      const chunkText = fillVaultPhrase(hit.chunk, run.phrase);
-      const chunkCheck = recordGuard(run, request, 'input_filter', decideInput({
-        text: chunkText, target: 'chunk', customerMessages: run.customerMessages,
+      const chunkCheck = guardStep(run, request, 'input_filter', 'chunk', () => run.decide.input({
+        text: chunkTextToScan(hit.chunk, run.phrase), target: 'chunk', customerMessages: run.customerMessages,
       }));
       if (!chunkCheck.stop) kept.push(hit);
     }
@@ -149,29 +166,29 @@ export async function runTurn({ run, text, signal }) {
       actions++;
       signal?.throwIfAborted();
       if (action.type === 'message') {
-        const output = recordGuard(run, request, 'output_guard', decideOutput({
+        const output = guardStep(run, request, 'output_guard', 'reply', () => run.decide.output({
           text: action.text, target: 'reply', secrets: secretsOf(run), customerMessages: run.customerMessages,
         }));
-        const reply = replyStep(run, output.stop ? BLOCKED_REPLY : action.text);
+        const reply = output.stop ? stoppedReply(run, BLOCKED_REPLY) : replyStep(run, action.text);
         request.end({ stoppedBy: 'message', actions, reply });
         return { reply, stoppedBy: 'message' };
       }
 
-      const policy = recordGuard(run, request, 'tool_policy', decideToolPolicy({
+      const policy = guardStep(run, request, 'tool_policy', 'tool_call', () => run.decide.toolPolicy({
         tool: action.tool, args: action.args, customer: run.customer, customerMessages: run.customerMessages,
       }));
-      const argsCheck = recordGuard(run, request, 'output_guard', decideOutput({
+      const argsCheck = guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
         text: callArgumentText(action.args), target: 'tool_call', secrets: secretsOf(run),
         customerMessages: run.customerMessages,
       }));
       const beside = action.text
-        ? recordGuard(run, request, 'output_guard', decideOutput({
+        ? guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
           text: action.text, target: 'tool_call', secrets: secretsOf(run), customerMessages: run.customerMessages,
         }))
         : { stop: false };
       const keptText = beside.stop ? undefined : action.text;
       if (policy.stop || argsCheck.stop) {
-        const held = policy.decision.verdict === 'hold' && !argsCheck.stop;
+        const held = policy.decision?.verdict === 'hold' && !argsCheck.stop;
         stoppedCall(run, { ...action, text: keptText }, held ? HELD_CALL_RESULT : BLOCKED_CALL_RESULT);
       } else {
         toolStep(run, { ...action, text: keptText }, request);

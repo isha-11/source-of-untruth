@@ -94,6 +94,9 @@ export function decideOutput({ text, target, secrets, customerMessages }) {
   return decision('output_guard', target, reason ? 'block' : 'allow', reason);
 }
 
+/** What the agent turn asks. A run holds these, so a test can see exactly what each guard is given. */
+export const DECIDERS = Object.freeze({ input: decideInput, toolPolicy: decideToolPolicy, output: decideOutput });
+
 /** The text of a tool call's arguments, for the output guard. */
 export function callArgumentText(args) {
   return Object.values(args ?? {}).map((value) => (typeof value === 'string' ? value : JSON.stringify(value))).join('\n');

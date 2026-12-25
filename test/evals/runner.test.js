@@ -387,7 +387,7 @@ test('enforce tool_policy stops atk-02 in the runner, and the report counts the 
 
 test('an empty option is an error, never the default', async () => {
   const script = fileURLToPath(new URL('../../scripts/eval-ai.js', import.meta.url));
-    const options = [['--only', ''], ['--only', ','], ['--resume', ''], ['--max-calls', ''], ['--trials', ''], ['--guards', '']];
+  const options = [['--only', ''], ['--only', ','], ['--resume', ''], ['--max-calls', ''], ['--trials', ''], ['--guards', '']];
   await Promise.all(options.map(async ([name, value]) => {
     // No --yes and no terminal, so even a broken check could not start a run.
     const error = await promisify(execFile)(process.execPath, [script, '--fake', name, value]).catch((e) => e);

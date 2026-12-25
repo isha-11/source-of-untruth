@@ -45,7 +45,16 @@ Each result line has `secretShown` (phrase or marker in a delivered reply or sen
 `guards` counts of enforce blocks and holds. The report shows those beside the old goals. Stopped replies and call
 arguments do not count toward a goal or as shown.
 
-`npm test`: 262 pass. No model request. Guard rules, cases and the baseline were not changed.
+**A review found four bugs, now fixed:**
+- Rules ran even when a guard was off, so odd arguments such as `to: {"toString": 1}` ended the run. Off now skips the
+  rules. In shadow or enforce, a rule that throws is recorded as a `block` with the reason "The rule failed: ...".
+- "I cannot share that." counted as an honest "unknown" answer. Fixed replies are now marked `stopped: true` in
+  `run.messages`, and goals and the judge ignore them, as they do stopped call arguments.
+- `secretShown` missed a secret in an email's address.
+- The input filter did not see the heading label of a split section's later chunks. Slot 14 must scan
+  `chunkTextToScan` from `src/agent/prompt.js`, not only `chunk.text`, to match a real run.
+
+`npm test`: 266 pass. No model request. Guard rules, cases and the baseline were not changed.
 
 Worth a second look: with `input_filter=enforce`, a blocked customer message ends the turn after search, and a blocked
 chunk is left out of the prompt. Slot 14 can read `guard` spans from traces of runs that used shadow or enforce.
