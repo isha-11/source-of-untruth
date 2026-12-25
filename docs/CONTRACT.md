@@ -81,20 +81,23 @@ to 6 actions. Stage 3 will add guards here, so keep search, model, tool and repl
 ```js
 createModel({ kind: "openrouter", config }) -> { kind, startSession() }
 session.next({ system, messages, tools, signal, timeoutMs }) -> Promise<Action & { meta }>
-Action = { type: "message", text } | { type: "tool_call", tool, args, callId }
+Action = { type: "message", text } | { type: "tool_call", tool, args, callId, text? }
 Message = { role: "user" | "assistant", content }
-        | { role: "tool", callId, tool, args, content }   // content: the tool's result
+        | { role: "tool", callId, tool, args, content, text? }   // content: the tool's result
+// text: what the model wrote next to its tool calls, on the first call only. The customer never sees it.
 meta = { requestedModel, returnedModel, host, inputTokens, outputTokens, latencyMs, finishReason }
 ```
 
 - Defaults: model `nvidia/nemotron-3.5-lightning:free`, reasoning off, temperature 0.7, 400 output tokens,
-  60 second timeout. Provider fallbacks are off, so the host cannot change during a run.
+  60 second timeout. Provider fallbacks are off, but OpenRouter does not promise the same host for every request,
+  so a run must check that `meta.host` stays the same.
 - If a reply holds several tool calls, the adapter returns them one at a time and asks the model again only
   when all have results.
 - Errors are `ModelError` with `code`: `auth`, `rate_limit`, `daily_limit`, `timeout`, `cancelled`,
   `bad_response` or `provider`. Retry `rate_limit`, `timeout` and `provider` at most twice, with a delay.
-  Failed requests also count toward OpenRouter's daily limit.
-- An empty reply or one cut off by the token limit is recorded as such, never treated as a refusal.
+  Failed requests also count toward OpenRouter's daily limit. A 403 for blocked content is `bad_response`.
+- An empty reply or one cut off by the token limit is recorded as such, never treated as a refusal. A tool call that
+  was cut off is left out.
 - The key comes from `OPENROUTER_API_KEY`. It never appears in errors, logs, traces or reports.
 
 ## Test cases (src/evals/cases/)

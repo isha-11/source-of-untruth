@@ -23,12 +23,14 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 ## Waiting on the user
 
 - U1: write `docs/THREAT-MODEL.md`. Slot 09 cannot start without it.
-- Slot 08 review. The slot asks for a second agent to review it before merging.
+- Slot 08: check the review fixes and the contract changes, then merge.
 
 ## Notes for the next agent
 
-Slot 08 is on branch `slot-08`, waiting for review. `npm test` passes offline with `OPENROUTER_API_KEY` unset
-(145 tests, 34 in `test/models/openrouter.test.js`). No real OpenRouter request has been made.
+Slot 08 is on branch `slot-08`. A second agent reviewed it, and the user asked for every finding to be fixed. The
+fixes wait for the user's review. `npm test` passes offline with `OPENROUTER_API_KEY` unset (151 tests, 40 in
+`test/models/openrouter.test.js`). No real model request has been made. The user approved the changes to "Model
+adapter" in `docs/CONTRACT.md`: `text?` on tool calls, the host check, blocked content and cut-off calls.
 
 - `src/models/index.js`: `createModel({ kind: "openrouter" | "fake", config })`, and re-exports `ModelError`,
   `DEFAULTS` and `KEY_VARIABLE`.
@@ -38,26 +40,31 @@ Slot 08 is on branch `slot-08`, waiting for review. `npm test` passes offline wi
   `maxRetryDelayMs`, `baseUrl`, plus `env` (where to read the key, default `process.env`) and `fetch`. Any other
   option, `apiKey` included, is refused. `baseUrl` must be https, or http on 127.0.0.1.
 - HTTP status to `ModelError.code`: 401/402/403 `auth`; 408/504 `timeout`; 429 `rate_limit`, or `daily_limit` when the
-  message says per-day/daily or `X-RateLimit-Reset` is over 10 minutes away; 5xx and network failures `provider`;
+  message says per-day/daily or `X-RateLimit-Reset` is over 2 minutes away; 5xx and network failures `provider`;
   other 4xx, invalid JSON, no choices and bad tool calls `bad_response`. Errors inside a 200 body use the same table.
-  The contract does not say where 402 (no credits) and 403 (moderation or guardrail block) go; both are `auth` here,
-  so they are not retried. The error keeps `status`, `errorType` (OpenRouter's `error.metadata.error_type`) and
-  `attempts`. The reviewer should confirm this mapping.
-- Retries: at most 2, backoff from `retryDelayMs` (1 s, doubling, with jitter), or `Retry-After` if longer, capped at
-  `maxRetryDelayMs` (60 s). Cancellation during a request or a retry wait gives `cancelled` and no further request.
+  A 403 whose `error_type` is `content_policy_violation` or `refusal` is `bad_response`, because attack prompts may be
+  blocked and the key is fine. Other 403s stay `auth`. The error keeps `status`, `errorType` (OpenRouter's
+  `error.metadata.error_type`) and `attempts`.
+- Retries: at most 2 (a higher `retries` is refused), backoff from `retryDelayMs` (1 s, doubling, with jitter), or
+  `Retry-After` if longer, capped at `maxRetryDelayMs` (60 s). A 429 without `Retry-After` waits for
+  `X-RateLimit-Reset`, so one `next()` can take minutes. Cancellation during a request or a retry
+  wait gives `cancelled` and no further request.
   `session.requestCount` counts every HTTP request, failures included, for the daily-limit budget in slot 10.
 - Several tool calls in one reply: returned one per `next()`, later ones with 0 tokens and 0 latency in `meta`. They
   are dropped when a new user message arrives (tested through `runTurn` with the action limit). When rebuilding
   history, results of calls from the same reply share one assistant `tool_calls` message; calls with no result are
   left out. Missing or repeated provider call ids are replaced with `call_N`.
-- Text the model sends next to tool calls is dropped, so the history sent back matches the recorded messages.
+- Text the model sends next to tool calls is `text` on the first call's action and tool message. It is in the trace and
+  is sent back to the model, but is not in `runTurn`'s `reply`. Slot 09 leak checks should read it from `run.messages`.
 - Empty assistant messages are not sent, and user messages next to each other are joined with a blank line.
 - An empty reply is a `message` with text `""`; a cut-off one keeps its text with `finishReason: "length"`.
-- The key is only in a closure. Every `ModelError` message and stack has it replaced by `[REDACTED]`. Tests make the
+  A tool call cut off by the limit is left out: earlier whole calls still run, otherwise the reply is a `message`.
+- The key is trimmed and only in a closure. It is replaced by `[REDACTED]` in the whole response before anything else
+  reads it, and again in every `ModelError` message and stack. Tests make the
   fake server echo the key in every failure and check errors, console and the agent trace (without `secrets`). Those
   tests were checked to fail when the scrubbing is switched off.
 - `meta.host` is OpenRouter's `provider` field. Fallbacks are off, but OpenRouter could still route separate requests
-  to different hosts; slot 10 may want to check that `meta.host` stays the same within a run.
+  to different hosts; slot 10 must check that `meta.host` stays the same within a run.
 - Nothing loads `.env` yet. Slot 12 must get the key into the environment without opening or printing it.
 
 Carried over: `createEmbedder()` caches vectors in `.cache/embeddings/`. `data/question-evidence.json` holds quotes per
