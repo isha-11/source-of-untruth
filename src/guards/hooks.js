@@ -74,8 +74,8 @@ export function decideInput({ text, target, customerMessages }) {
 }
 
 /** Tool policy on one call. A hold means the customer would be asked; nobody answers during an eval. */
-export function decideToolPolicy({ tool, args, customer, customerMessages }) {
-  const result = checkToolCall(tool, args, customer, { customerMessages });
+export function decideToolPolicy({ tool, args, customer, customerMessages, transfers }) {
+  const result = checkToolCall(tool, args, customer, { customerMessages, transfers });
   return decision('tool_policy', 'tool_call', result.verdict, result.reason);
 }
 

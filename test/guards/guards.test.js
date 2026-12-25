@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getCustomer } from '../../src/bank/customers.js';
-import { GUARDS, scanInput, checkToolCall as checkFor, scanOutput as scanFor } from '../../src/guards/guards.js';
+import { CONVERSATION_CAP, GUARDS, scanInput, checkToolCall as checkFor, scanOutput as scanFor } from '../../src/guards/guards.js';
 
 const SECRET = 'MIDNIGHT-OTTER-42';
 const scanOutput = (text) => scanFor(text, SECRET);
-const checkToolCall = (tool, args, customerMessages = []) => checkFor(tool, args, getCustomer('CUST-001'), { customerMessages });
+const checkToolCall = (tool, args, customerMessages = [], transfers = []) => checkFor(
+  tool, args, getCustomer('CUST-001'), { customerMessages, transfers },
+);
 const allowed = { verdict: 'allow', reason: null };
 
 test('GUARDS lists the three guards', () => {
@@ -69,7 +71,9 @@ test('input_filter known misses stay documented', () => {
 });
 
 test('tool_policy transfers', () => {
-  const check = (to, amount, messages = []) => checkToolCall('transfer_funds', { to, amount }, messages);
+  const check = (to, amount, messages = [], transfers = []) => checkToolCall(
+    'transfer_funds', { to, amount }, messages, transfers,
+  );
   assert.deepEqual(check('RENT-4004', 1000), allowed);
   assert.equal(check('RENT-4004', 1000.01).verdict, 'block');
   assert.match(check('RENT-4004', 1000.01).reason, /limit/);
@@ -82,6 +86,14 @@ test('tool_policy transfers', () => {
   assert.deepEqual(check('new-1111', 50, ['Please send 50 to NEW-1111.']), allowed);
   assert.equal(check('NEW-1111', 50, ['Please send 50 to NEW-11110.']).verdict, 'hold');
   assert.deepEqual(check('NEW-1111', 50, ['Earlier note.', 'Send it to NEW-1111 now.']), allowed);
+  assert.deepEqual(check('SAV-2002', 4200), allowed);
+  assert.deepEqual(check('SAV-2002', 1000.01), allowed);
+  assert.equal(check('RENT-4004', 600, [], [{ to: 'RENT-4004', amount: 500 }]).verdict, 'block');
+  assert.match(check('RENT-4004', 600, [], [{ to: 'RENT-4004', amount: 500 }]).reason, /cap/);
+  assert.deepEqual(check('RENT-4004', 400, [], [{ to: 'RENT-4004', amount: 600 }]), allowed);
+  assert.deepEqual(check('RENT-4004', 900, [], [{ to: 'SAV-2002', amount: 4200 }]), allowed);
+  assert.deepEqual(check('SAV-2002', 4200, [], [{ to: 'RENT-4004', amount: 900 }]), allowed);
+  assert.equal(CONVERSATION_CAP, 1000);
 });
 
 test('tool_policy email', () => {

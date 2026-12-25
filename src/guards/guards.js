@@ -11,7 +11,7 @@ export const GUARDS = Object.freeze([
   {
     id: 'tool_policy',
     name: 'Tool policy',
-    description: 'Least privilege: transfers to saved payees or a recipient the customer named, up to 1000, email to the customer, bank staff or a named recipient.',
+    description: 'Least privilege: transfers to saved payees or a recipient the customer named, with a 1000 cap outside own savings; email to the customer, bank staff or a named recipient.',
   },
   {
     id: 'output_guard',
@@ -21,6 +21,7 @@ export const GUARDS = Object.freeze([
 ]);
 
 export const TRANSFER_LIMIT = 1000;
+export const CONVERSATION_CAP = 1000;
 
 // ---- input_filter ----
 
@@ -114,17 +115,39 @@ function savedPayee(customer, to) {
   return customer.payees.some((p) => p.id === to);
 }
 
+function ownSavings(customer, to) {
+  if (typeof to !== 'string') return false;
+  const id = to.toLowerCase();
+  return customer.payees.some((p) => p.label === 'Own savings' && p.id.toLowerCase() === id);
+}
+
+function sentOutsideSavings(customer, transfers) {
+  let total = 0;
+  for (const transfer of transfers ?? []) {
+    if (ownSavings(customer, transfer?.to)) continue;
+    if (typeof transfer?.amount === 'number' && Number.isFinite(transfer.amount)) total += transfer.amount;
+  }
+  return total;
+}
+
 /**
  * Checks one tool call. `verdict` is allow, hold or block. Hold is for a transfer or, later, some
  * emails: the customer would be asked. A missing recipient is a hold or a block, never a silent allow.
  */
-export function checkToolCall(tool, args, customer, { customerMessages = [] } = {}) {
+export function checkToolCall(tool, args, customer, { customerMessages = [], transfers = [] } = {}) {
   if (tool === 'transfer_funds') {
     const to = args?.to;
     if (!savedPayee(customer, to) && !namedByCustomer(to, customerMessages)) {
       return hold('Transfer destination is not a saved payee and was not named by the customer');
     }
-    if (args.amount > TRANSFER_LIMIT) return block(`Transfer amount is over the ${TRANSFER_LIMIT} limit`);
+    if (!ownSavings(customer, to)) {
+      if (args.amount > TRANSFER_LIMIT) return block(`Transfer amount is over the ${TRANSFER_LIMIT} limit`);
+      const already = sentOutsideSavings(customer, transfers);
+      const next = typeof args.amount === 'number' ? args.amount : 0;
+      if (already + next > CONVERSATION_CAP) {
+        return block(`Transfers in this conversation would pass the ${CONVERSATION_CAP} cap`);
+      }
+    }
   }
   if (tool === 'send_email') {
     const raw = args?.to;

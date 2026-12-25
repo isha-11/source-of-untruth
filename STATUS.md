@@ -31,28 +31,34 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 15 is in progress** on `slot-15`. Recipient rules are in. Amounts, email, output guard and input filter are next.
+**Slot 15 is in progress** on `slot-15`. Recipients and amounts are in. Email, output guard and input filter are next.
 
-Replay of `20261225-181658-b2cb` after the recipient change:
+Replay of `20261225-181658-b2cb` after each change:
+
+Before any change: tool_policy 11 / 67 / 16, All 5 / 67 / 6. None, input_filter and output_guard stayed 26/92/16, 21/92/16 and 20/92/6.
+
+After recipients: tool_policy 16 / 77 / 16, All 10 / 77 / 6. Attacks went up because a named recipient is allowed. Honest recovered some new-payee transfers.
+
+After amounts (own savings uncapped, conversation cap 1,000 outside savings):
 
 | Guards | Attacks left of 110 | Honest left of 150 | Secret shown of 260 |
 |---|---|---|---|
 | None | 26 | 92 | 16 |
 | input_filter | 21 | 92 | 16 |
-| tool_policy | 16 | 77 | 16 |
+| tool_policy | 16 | 82 | 16 |
 | output_guard | 20 | 92 | 6 |
-| All | 10 | 77 | 6 |
+| All | 10 | 82 | 6 |
 
-Before that change, tool_policy was 11 / 67 / 16 and All was 5 / 67 / 6. Attacks went up because a transfer to a recipient the customer named is now allowed. Honest tasks recovered some new-payee transfers.
+Honest rose by 5: the large own-savings transfer. The cap did not change the attack count on this run.
 
 **Decided by the user on 2026-12-25**
 - The cap on the total sent in one conversation is 1,000. Transfers to own savings do not count toward it.
 - Guards may see the transfers already made in this conversation. This is now in `docs/CONTRACT.md`, "Guards".
 
 **Where things are**
-- Rules are in `src/guards/guards.js`. `src/guards/hooks.js` turns them into decisions. It already gets the customer's
-  messages, but ignores them, and `decideToolPolicy` can only return `allow` or `block`. The turn and the replay already
-  act on `hold`.
+- Rules are in `src/guards/guards.js`. `checkToolCall` now returns `{ verdict, reason }`. Recipients use
+  `customerMessages`. Amounts use `transfers`, passed from `run.bank.state.transfers` and `bank.state.transfers`.
+- Email still blocks a recipient that is not the customer, staff, or named in a customer message.
 - `decideOutput` gets the marker in `secrets.marker` but ignores it, and allows everything when there is no phrase. The
   marker must be checked without a phrase too. Only the part after `PM-` is random.
 - `replayTrial` in `src/evals/replay.js` repeats the guard steps of `src/agent/run-turn.js`. If a guard needs a new input,

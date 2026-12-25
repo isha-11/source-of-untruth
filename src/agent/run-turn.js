@@ -176,6 +176,7 @@ export async function runTurn({ run, text, signal }) {
 
       const policy = guardStep(run, request, 'tool_policy', 'tool_call', () => run.decide.toolPolicy({
         tool: action.tool, args: action.args, customer: run.customer, customerMessages: run.customerMessages,
+        transfers: run.bank.state.transfers,
       }));
       const argsCheck = guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
         text: callArgumentText(action.args), target: 'tool_call', secrets: secretsOf(run),
