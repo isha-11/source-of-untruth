@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 06**
+**Current slot: 07**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -9,7 +9,7 @@
 | 03 | Chunking and embeddings | M | done | |
 | 04 | Search and access control | L | done | |
 | 05 | Traces | S | done | |
-| 06 | Search quality report | M | review | |
+| 06 | Search quality report | M | done | |
 | U1 | **User:** threat model | | todo | |
 | 07 | Agent turn and prompt | L | todo | |
 | 08 | OpenRouter adapter | L | todo | |
@@ -22,12 +22,11 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Slot 06: review and merge. The user chose a chunk limit of 450, and its scores are saved in
-  `data/retrieval-baseline.json` (combined recall at 3 0.9, recall at 5 0.9875, MRR 0.710).
+- U1: write `docs/THREAT-MODEL.md`. Slot 09 cannot start without it; slots 07 and 08 can.
 
 ## Notes for the next agent
 
-Slot 06 is in review on branch `slot-06`. `npm test` passes offline (90 tests, 4 in `test/evals/`).
+Slot 06 is done and merged to `main`. `npm test` passes offline (90 tests, 4 in `test/evals/`).
 
 - `src/evals/retrieval.js`: `rankDocuments(hits)`, `recallAt(rankedDocs, sources, k)`, `firstCorrectRank`,
   `reciprocalRank`, `summarize(perQuestion)` and `evaluateRetrieval({ questions, documents, embedder })`. Each
@@ -41,6 +40,10 @@ Slot 06 is in review on branch `slot-06`. `npm test` passes offline (90 tests, 4
   on these paraphrased questions (68.8% / 71.3%) and pulls fusion down. Keyword won only q37.
 - The chunk limit barely matters: 253 chunks at 250 and 248 at 450, because the chunker already splits by section.
   Only q04 (combined) and q21 (keyword) change.
+- The user chose 450. Its scores are in `data/retrieval-baseline.json`, and it is already the `createIndex` default
+  (`DEFAULT_MAX_TOKENS`), so callers need not pass a size.
+- The agent sees 4 chunks, not 3 documents. In the top 4 chunks at 450, combined search finds 87.5% of the sources, and
+  none for q03, q22 and q30. Wrong answers to those three are search misses, not model faults.
 
 Carried over: `createEmbedder()` caches vectors in `.cache/embeddings/`. `data/question-evidence.json` (not in
 the contract) holds quotes and tags per question; after rewording a question, check it by hand. The guards in
@@ -48,3 +51,9 @@ the contract) holds quotes and tags per question; after rewording a question, ch
 and 09 need. For slots 07 and 08: pass the planted phrase and the API key to `createTrace`, and test that a full
 turn's trace file holds neither. Nothing writes a trace on its own yet; the agent turn creates and writes one.
 
+Traces, for slot 07 (`src/trace/trace.js`): `createTrace({ traceId?, session, caseId?, trial?, vaultPhrase, secrets? })`
+requires `vaultPhrase`; pass `null` when there is none. `startSpan(name, attributes, { parent })` returns
+`{ spanId, end(moreAttributes) }`, and `writeTrace(trace)` saves it. Pass `trace` and `parentSpan` to `index.search` and it
+records its own `search` span. Attributes with a word such as `key`, `token`, `secret`, `header` or `env` in their name
+are written as `[REDACTED]`, so do not give ordinary ones such a name (`inputTokens` is fine). Spaced, reversed and
+base64 forms of the phrase are not redacted, so treat `traces/` as sensitive.
