@@ -4,7 +4,7 @@
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
-| 01 | Bank documents | M | todo | |
+| 01 | Bank documents | M | doing | |
 | 02 | Search questions | S | todo | |
 | 03 | Chunking and embeddings | M | todo | |
 | 04 | Search and access control | L | todo | |
@@ -25,6 +25,10 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 Nothing yet.
 
 ## Notes for the next agent
+
+Slot 01 in progress on branch `slot-01`. Done: loader `src/rag/documents.js`, tests `test/rag/documents.test.js`,
+table script `npm run documents`. Next: the 30 documents in `data/documents/<id>.json` (file name must equal id).
+The tests name the near-duplicate pair ids in `NEAR_DUPLICATES`; the documents must use those ids.
 
 The fake bank (`src/bank`), three guards (`src/guards`) and confidence intervals (`src/stats`) exist, with tests.
 The guards are not connected to anything until stage 3. Leave them alone.
