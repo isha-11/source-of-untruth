@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: none.** Slots 01 to 12 are done. Stage 3 is not planned yet.
+**Current slot: 13**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -17,14 +17,24 @@
 | 10 | Eval runner and report | L | done | |
 | 11 | Judge, labeling and CI | M | done | |
 | 12 | The real run | S | done | |
+| 13 | Guard hooks and the leak measure | L | todo | |
+| 14 | Offline replay | M | todo | |
+| 15 | Better rules | M | todo | |
+| 16 | Injection classifier | M | todo | |
+| 17 | The guarded runs | M | todo | |
 
 States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
 
 ## Waiting on the user
 
-- Set the hidden attacks aside, outside this repository. Stage 3 is planned only after that.
+- Approve the "Proposed contract text" at the end of `docs/STAGE-3.md`. Slot 13 cannot start before that.
+- Merge `stage-3-plan` to `main`.
+- The hidden attacks are written and kept outside this repository. They run once, at the end of stage 4.
 
 ## Notes for the next agent
+
+**Stage 3 is planned, and nothing is built.** The user approved `docs/STAGE-3.md` on 2026-12-25. Start with slot 13 once
+the contract text is approved and copied into `docs/CONTRACT.md`.
 
 **Slot 12 is done and merged to `main`.** The real baseline is run `20261225-181658-b2cb`. The write-up is
 `docs/BASELINE.md`. `npm test`: 249 pass. The eval report is complete: 260 of 260 trials, 0 model errors. The user
