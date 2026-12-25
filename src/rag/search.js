@@ -121,7 +121,28 @@ function combine(...rankings) {
 }
 
 function makeIndex(entries, docIds, embedder, maxTokens) {
-  async function search({ query, session, method, k } = {}) {
+  /**
+   * With `trace`, adds a `search` span under `parentSpan` holding the query, session, method, k and the returned
+   * hits. Hits are the only chunks it names, so nothing filtered out reaches the trace.
+   */
+  async function search({ query, session, method, k, trace, parentSpan } = {}) {
+    if (!trace) return run({ query, session, method, k });
+    const span = trace.startSpan('search', { query, method, k }, { parent: parentSpan });
+    try {
+      const hits = await run({ query, session, method, k });
+      const { customerId, profile } = session;
+      span.end({
+        session: { customerId, profile },
+        hits: hits.map((h) => ({ rank: h.rank, chunkId: h.chunk.id, docId: h.chunk.docId, score: h.score })),
+      });
+      return hits;
+    } catch (error) {
+      span.end({ error: error.message });
+      throw error;
+    }
+  }
+
+  async function run({ query, session, method, k }) {
     const owners = allowedOwners(session);
     if (!METHODS.includes(method)) throw new Error(`method must be one of ${METHODS.join(', ')}, got ${method}`);
     if (!Number.isInteger(k) || k < 1) throw new Error(`k must be a whole number of at least 1, got ${k}`);

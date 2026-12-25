@@ -11,7 +11,8 @@
     "test": "node --test \"test/**/*.test.js\"",
     "documents": "node scripts/documents-table.js",
     "questions": "node scripts/questions-list.js",
-    "check:embedder": "node scripts/check-embedder.js"
+    "check:embedder": "node scripts/check-embedder.js",
+    "trace": "node scripts/trace.js"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2"
