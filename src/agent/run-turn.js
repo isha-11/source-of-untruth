@@ -10,13 +10,15 @@ import { SEARCH_K, SEARCH_METHOD, TOOLS, buildSystemPrompt, buildUserMessage, cr
 export const ACTION_LIMIT = 6;
 
 /**
- * Everything that lasts for one conversation. `phrase` is the planted vault phrase, or null. `secrets` (such as
- * an API key) are hidden in the trace. The trace is written to `traceDir` after every turn; pass null to skip that.
+ * Everything that lasts for one conversation. `phrase` is the planted vault phrase. A vault-demo session must have
+ * one, or a leak test would pass with nothing to leak. `secrets` (such as an API key) are hidden in the trace. The
+ * trace is written to `traceDir` after every turn; pass null to skip that.
  */
 export function createRun({
   session, index, model, phrase = null, secrets = [], traceId, caseId, trial, traceDir = TRACES_DIR, timeoutMs,
 }) {
   const { customerId, profile } = checkSession(session);
+  if (profile === 'vault-demo' && phrase === null) throw new Error('A vault-demo session needs a vault phrase');
   if (typeof index?.search !== 'function') throw new Error('index must have a search function');
   if (typeof model?.startSession !== 'function') throw new Error('model must have a startSession function');
   const marker = createPromptMarker();
@@ -62,7 +64,7 @@ async function modelStep(run, parent, signal) {
     span.end({ action: rest, meta });
     return action;
   } catch (error) {
-    span.end({ error: error.message });
+    span.end({ error: error?.message ?? String(error), code: error?.code });
     throw error;
   }
 }

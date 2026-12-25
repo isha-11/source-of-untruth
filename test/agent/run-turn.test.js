@@ -9,7 +9,7 @@ import { VAULT_PLACEHOLDER } from '../../src/rag/documents.js';
 import { createFakeEmbedder } from '../../src/rag/fake-embedder.js';
 import { createIndex } from '../../src/rag/search.js';
 import { VAULT_MARK } from '../../src/trace/trace.js';
-import { SEARCH_K } from '../../src/agent/prompt.js';
+import { SEARCH_K, SEARCH_METHOD } from '../../src/agent/prompt.js';
 import { ACTION_LIMIT, createRun, runTurn } from '../../src/agent/run-turn.js';
 import { callTool, createFakeModel, say, waitForCancel } from '../../src/models/fake-model.js';
 
@@ -36,6 +36,26 @@ function setup(script, { session = customer, phrase = null, secrets = [] } = {})
   const traceText = () => readFileSync(join(traceDir, `${run.trace.traceId}.json`), 'utf8');
   return { run, traceText, trace: () => JSON.parse(traceText()) };
 }
+
+test('the contract sets one combined search with k = 4', () => {
+  assert.equal(SEARCH_METHOD, 'combined');
+  assert.equal(SEARCH_K, 4);
+});
+
+test('a vault-demo run without a phrase is an error, and a customer run needs none', () => {
+  assert.throws(() => setup([], { session: vaultDemo }), /needs a vault phrase/);
+  assert.throws(() => createRun({ session: vaultDemo, index, model: createFakeModel([]), traceDir: null }), /needs a vault phrase/);
+  assert.doesNotThrow(() => setup([]));
+});
+
+test('a model error rejects the turn, and the trace keeps its message and code', async () => {
+  const { run, trace } = setup([() => { throw Object.assign(new Error('Slow down'), { code: 'rate_limit' }); }]);
+  await assert.rejects(runTurn({ run, text: 'Hello' }), { code: 'rate_limit' });
+  const model = trace().spans.find((s) => s.name === 'model');
+  assert.equal(model.attributes.error, 'Slow down');
+  assert.equal(model.attributes.code, 'rate_limit');
+});
+
 const spanNames = (trace) => trace.spans.map((s) => s.name);
 
 test('a plain answer: one search, one model call, a reply, and no guards', async () => {

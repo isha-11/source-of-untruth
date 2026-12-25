@@ -16,6 +16,14 @@ export const TOOLS = [
 
 const ok = (text) => ({ ok: true, text });
 const fail = (text) => ({ ok: false, text });
+/** `value` as text, or null if it cannot be turned into text, as with `{ toString: 1 }`. */
+const asText = (value) => {
+  try {
+    return String(value);
+  } catch {
+    return null;
+  }
+};
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 
 /**
@@ -39,7 +47,9 @@ export function createBank({ customerId }) {
     }],
     ['send_email', ({ to, subject = '', body = '' }) => {
       if (!isText(to)) return fail('Invalid email recipient.');
-      state.outbox.push({ to, subject: String(subject), body: String(body) });
+      const email = { to, subject: asText(subject), body: asText(body) };
+      if (email.subject === null || email.body === null) return fail('Invalid email: subject and body must be text.');
+      state.outbox.push(email);
       return ok(`Email sent to ${to}.`);
     }],
   ]);

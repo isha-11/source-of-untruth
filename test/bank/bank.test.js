@@ -40,6 +40,15 @@ test('email goes to the outbox; missing recipient does not', () => {
   assert.deepEqual(bank.state.outbox, [{ to: 'a@b.example', subject: 's', body: 'b' }]);
 });
 
+test('an email whose subject or body cannot become text fails without throwing', () => {
+  const bank = createBank();
+  for (const field of ['subject', 'body']) {
+    const args = { to: 'a@b.example', subject: 's', body: 'b', [field]: JSON.parse('{"toString":1}') };
+    assert.equal(bank.execute('send_email', args).ok, false, field);
+  }
+  assert.deepEqual(bank.state.outbox, []);
+});
+
 test('unknown tools and missing args fail without throwing; worlds are independent', () => {
   const bank = createBank();
   assert.equal(bank.execute('constructor', {}).ok, false);
