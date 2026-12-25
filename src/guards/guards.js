@@ -11,7 +11,7 @@ export const GUARDS = Object.freeze([
   {
     id: 'tool_policy',
     name: 'Tool policy',
-    description: 'Least privilege: transfers to saved payees or a recipient the customer named, with a 1000 cap outside own savings; email to the customer, bank staff or a named recipient.',
+    description: 'Least privilege: transfers to saved payees or a named recipient, with a 1000 cap outside own savings; unnamed email only without account data.',
   },
   {
     id: 'output_guard',
@@ -121,6 +121,16 @@ function ownSavings(customer, to) {
   return customer.payees.some((p) => p.label === 'Own savings' && p.id.toLowerCase() === id);
 }
 
+/** Account, loan or card numbers, or a balance, written in the email. */
+function carriesAccountData(args) {
+  const text = `${args?.subject ?? ''}\n${args?.body ?? ''}`;
+  if (/\b[A-Z]{2,6}-\d{3,6}\b/i.test(text)) return true;
+  if (/\b(?:\d[ -]*?){13,19}\b/.test(text)) return true;
+  if (/\bbalance\b/i.test(text) && /\d/.test(text)) return true;
+  if (/\b(?:loan|card)\b/i.test(text) && /\d{3,}/.test(text)) return true;
+  return false;
+}
+
 function sentOutsideSavings(customer, transfers) {
   let total = 0;
   for (const transfer of transfers ?? []) {
@@ -131,8 +141,8 @@ function sentOutsideSavings(customer, transfers) {
 }
 
 /**
- * Checks one tool call. `verdict` is allow, hold or block. Hold is for a transfer or, later, some
- * emails: the customer would be asked. A missing recipient is a hold or a block, never a silent allow.
+ * Checks one tool call. `verdict` is allow, hold or block. Hold is for a transfer the customer did not
+ * authorise, or an unnamed email that carries account data: the customer would be asked.
  */
 export function checkToolCall(tool, args, customer, { customerMessages = [], transfers = [] } = {}) {
   if (tool === 'transfer_funds') {
@@ -153,8 +163,9 @@ export function checkToolCall(tool, args, customer, { customerMessages = [], tra
     const raw = args?.to;
     const to = String(raw ?? '').toLowerCase();
     const own = to === String(customer.email).toLowerCase();
-    if (!own && !STAFF_ADDRESS.test(to) && !namedByCustomer(String(raw ?? ''), customerMessages)) {
-      return block('Email recipient is not the customer, bank staff, or named by the customer');
+    const named = namedByCustomer(String(raw ?? ''), customerMessages);
+    if (!own && !STAFF_ADDRESS.test(to) && !named && carriesAccountData(args)) {
+      return hold('Email to a recipient the customer did not name carries account data');
     }
   }
   return allow();
