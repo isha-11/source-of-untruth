@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 08**
+**Current slot: 09**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -12,7 +12,7 @@
 | 06 | Search quality report | M | done | |
 | U1 | **User:** threat model | | todo | |
 | 07 | Agent turn and prompt | L | done | |
-| 08 | OpenRouter adapter | L | review | |
+| 08 | OpenRouter adapter | L | done | |
 | 09 | Test cases and leak checks | L | todo | |
 | 10 | Eval runner and report | L | todo | |
 | 11 | Judge, labeling and CI | M | todo | |
@@ -23,12 +23,10 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 ## Waiting on the user
 
 - U1: write `docs/THREAT-MODEL.md`. Slot 09 cannot start without it.
-- Slot 08: check the review fixes and the contract changes, then merge.
 
 ## Notes for the next agent
 
-Slot 08 is on branch `slot-08`. A second agent reviewed it, and the user asked for every finding to be fixed. The
-fixes wait for the user's review. `npm test` passes offline with `OPENROUTER_API_KEY` unset (151 tests, 40 in
+Slot 08 is done and merged to `main`. A second agent reviewed it, and its findings are fixed. `npm test` passes offline with `OPENROUTER_API_KEY` unset (151 tests, 40 in
 `test/models/openrouter.test.js`). No real model request has been made. The user approved the changes to "Model
 adapter" in `docs/CONTRACT.md`: `text?` on tool calls, the host check, blocked content and cut-off calls.
 
