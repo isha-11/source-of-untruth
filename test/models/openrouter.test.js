@@ -1,4 +1,4 @@
-import { after, afterEach, before, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -19,13 +19,17 @@ let baseUrl;
 let handlers;
 let requests;
 
-before(async () => {
+// Every test gets its own server on its own port. fetch keeps connections per address, so with a shared server a test
+// could be handed a connection that was cut when the test before it ended, and count one attempt too many.
+beforeEach(async () => {
+  handlers = [];
+  requests = [];
   server = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const request = { method: req.method, url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : null };
     requests.push(request);
-    // No keep-alive, so a socket closed after one test is never reused by the next one.
+    // No keep-alive, so a retry never reuses the connection of the attempt before it.
     res.setHeader('connection', 'close');
     const handler = handlers.shift();
     if (!handler) {
@@ -38,12 +42,11 @@ before(async () => {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
 });
-beforeEach(() => {
-  handlers = [];
-  requests = [];
+afterEach(async () => {
+  const closed = new Promise((resolve) => server.close(resolve));
+  server.closeAllConnections();
+  await closed;
 });
-afterEach(() => server.closeAllConnections());
-after(() => server.close());
 
 const reply = (...steps) => handlers.push(...steps);
 const json = (status, body, headers = {}) => (res) => {
