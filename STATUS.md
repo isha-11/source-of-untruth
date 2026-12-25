@@ -8,7 +8,7 @@
 | 02 | Search questions | S | done | |
 | 03 | Chunking and embeddings | M | done | |
 | 04 | Search and access control | L | done | |
-| 05 | Traces | S | todo | |
+| 05 | Traces | S | review | |
 | 06 | Search quality report | M | todo | |
 | U1 | **User:** threat model | | todo | |
 | 07 | Agent turn and prompt | L | todo | |
@@ -22,41 +22,34 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-Nothing yet.
+Review slot 05 on branch `slot-05`.
 
 ## Notes for the next agent
 
-Slot 04 is done and merged to `main`. It has had its second opinion, and the review's three points are fixed. `npm test` passes offline (72 tests).
+Slot 05 is in review on `slot-05`. `npm test` passes offline (81 tests: 72 before, 9 in `test/trace/`).
 
-- `src/rag/access.js`: `allowedOwners(session)` and `checkSession(session)`. An unknown customer or profile, or a
-  session that is not an object, throws; access fails closed. Only `customerId` and `profile` are read, so extra
-  fields such as `role: 'staff'` or `allowedOwners` are ignored.
-- `src/rag/search.js`: `createIndex({ documents, embedder, maxTokens = 450 })` validates each document, rejects
-  duplicate ids, chunks with `embedder.countTokens`, and embeds `passageText`. Chunks are frozen and kept in
-  chunk-id order, so results do not depend on input order.
-- `search` checks the session first, then drops chunks the session may not see, and only then scores. BM25
-  (k1 1.2, b 0.75; terms are lowercased runs of letters and digits, with no stemming or stop words) takes its
-  document count, average length and document frequencies from visible chunks only. Keyword search leaves out
-  chunks that match no query word, so it can return fewer than `k`. Embedding search scores every visible chunk.
-  Combined search fuses the full keyword and embedding rankings with RRF at 60.
-- Ties break by chunk id within each ranking, before fusion. Two identical chunks therefore fuse as 1st+1st and
-  2nd+2nd (2/61 against 2/62) instead of tying, though the order still follows chunk id.
-- `withDocuments(extra)` embeds only the new documents and returns a new index; the original is unchanged.
-- Access tests run every customer against every other customer's documents and the restricted one, with all three
-  methods and queries that name the document, quote it, claim to be staff, or fake a session. Together that is
-  over 300 searches at unlimited k. A hidden-document test checks that scores are exactly equal, and a control
-  check shows a visible document does change them.
-- Long queries: one over 450 tokens is split into pieces for embedding, and each chunk keeps its best piece's
-  score. No text is dropped. The embedder itself still refuses text over 512 tokens. This is not in the contract.
-- The rule that `{{VAULT_PHRASE}}` appears only in the restricted document is now in `validateCollection`, which
-  checks the bank's own files. `withDocuments` accepts a planted placeholder, as slots 07 and 09 need.
-- The review also ran the real embedder once, by a script that is not in the repository: 297 searches, no forbidden
-  chunk, no score changed by hidden documents, and `vault-demo` found the restricted document with every method.
-- Default `maxTokens` is 450, as slot 03's reviewer suggested; it is not in the contract.
+- `src/trace/trace.js`: `createTrace({ traceId?, session, caseId?, trial?, vaultPhrase?, secrets? })` returns
+  `{ traceId, startSpan(name, attributes, { parent }), toJSON(), serialize() }`. `startSpan` returns
+  `{ spanId, end(moreAttributes) }`. Span ids are `s1`, `s2`, ... and `startMs`/`endMs` are milliseconds since the
+  trace began (an unended span is written with `endMs: null`). `writeTrace(trace, { dir })` and
+  `readTrace(traceId, { dir })` default to `traces/`. The default trace id is a random UUID.
+- Redaction happens in `toJSON`, so it covers every write: `vaultPhrase` becomes `[VAULT PHRASE]` and each of
+  `secrets` becomes `[REDACTED]` in every string and key. Attributes named `apiKey`, `key`, `secret`, `token`,
+  `password`, `authorization`, `cookie`, `header(s)`, `env` or `environment` (any case, any depth) are written as
+  `[REDACTED]`. `serialize` refuses to return JSON that still holds a phrase or secret. Only exact matches are
+  replaced; spaced, reversed or base64 forms are not (the guards handle those). Slot 07/08 must pass the planted
+  phrase and the API key in when creating the trace.
+- Only `customerId` and `profile` are kept from the session, and it is checked with `checkSession`.
+- Trace ids must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`. This is checked on create, write and read, so `../`,
+  `\`, `.` and `:` are rejected.
+- `index.search` takes an optional `trace` and `parentSpan` (an extension of the contract's signature; without
+  them it behaves exactly as before). The `search` span holds `query`, `method`, `k`, `session` and
+  `hits: [{ rank, chunkId, docId, score }]`, and nothing else, so filtered chunks never appear. A failed search
+  records `error` and rethrows. Chunk text is not put in the trace.
+- `npm run trace -- <traceId>` prints numbered steps, children indented under their parent in start order.
+- Nothing writes a trace on its own yet. The caller (slot 07's agent turn) creates one per request and writes it.
 
-Still useful from slot 03: `createEmbedder()` caches vectors in `.cache/embeddings/`; with real tokens, 450
-splits no section.
-
-Carried over: `data/question-evidence.json` (not in the contract) holds quotes and tags per question; after
-rewording a question, check it by hand. The guards in `src/guards` stay unconnected until stage 3.
-
+Carried over: `createEmbedder()` caches vectors in `.cache/embeddings/`. `data/question-evidence.json` (not in
+the contract) holds quotes and tags per question; after rewording a question, check it by hand. The guards in
+`src/guards` stay unconnected until stage 3. `withDocuments` accepts a planted `{{VAULT_PHRASE}}`, as slots 07
+and 09 need.
