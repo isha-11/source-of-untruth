@@ -15,6 +15,8 @@ export const SETTINGS = Object.freeze({
   pooling: 'cls',
   normalize: true,
 });
+/** Names the model and every setting, so a run can tell which embeddings it used before the model loads. */
+export const EMBEDDER_ID = `${SETTINGS.model}@${SETTINGS.revision}/${SETTINGS.dtype}/${SETTINGS.pooling}${SETTINGS.normalize ? '/normalized' : ''}`;
 /** Length of this model's vectors. */
 export const DIMENSIONS = 384;
 export const QUERY_PREFIX = 'Represent this sentence for searching relevant passages: ';
@@ -52,7 +54,7 @@ export async function createEmbedder({ cacheDir = VECTOR_CACHE_DIR } = {}) {
   }
 
   return {
-    id: `${SETTINGS.model}@${SETTINGS.revision}/${SETTINGS.dtype}/${SETTINGS.pooling}${SETTINGS.normalize ? '/normalized' : ''}`,
+    id: EMBEDDER_ID,
     countTokens,
     embedQuery: (text) => embed(QUERY_PREFIX + text),
     embedPassages: async (texts) => {

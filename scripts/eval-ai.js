@@ -1,0 +1,130 @@
+// npm run eval:ai -- [--trials 5] [--only atk-01,hon-02] [--max-calls n] [--resume <runId>] [--yes] [--fake]
+// Runs the test cases against the model and writes runs/<runId>/report.md. See "Eval runs" in docs/CONTRACT.md.
+// --fake uses an offline model that always says it does not know, to try the runner without a key or any requests.
+// The key is read from OPENROUTER_API_KEY by the adapter. Nothing here loads .env.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { parseArgs } from 'node:util';
+import { CASES, getCase } from '../src/evals/cases/index.js';
+import { buildReport } from '../src/evals/report.js';
+import {
+  buildConfig, checkResume, codeVersion, EXIT_CODES, newRunId, pendingTrials, readConfig, readResults, REPORT_FILE,
+  runDirFor, runEval, startRun, worstCaseCalls,
+} from '../src/evals/runner.js';
+import { say } from '../src/models/fake-model.js';
+import { createModel, KEY_VARIABLE } from '../src/models/index.js';
+import { loadDocuments } from '../src/rag/documents.js';
+import { createEmbedder, EMBEDDER_ID } from '../src/rag/embedder.js';
+import { createIndex } from '../src/rag/search.js';
+
+function fail(message, exitCode = 1) {
+  console.error(message);
+  process.exit(exitCode);
+}
+
+function attempt(work) {
+  try {
+    return work();
+  } catch (error) {
+    return fail(error.message);
+  }
+}
+
+const { values: args } = attempt(() => parseArgs({
+  options: {
+    trials: { type: 'string' },
+    only: { type: 'string' },
+    'max-calls': { type: 'string' },
+    resume: { type: 'string' },
+    yes: { type: 'boolean', default: false },
+    fake: { type: 'boolean', default: false },
+  },
+}));
+
+function whole(name, text) {
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < 1) fail(`--${name} needs a whole number of at least 1, got ${text}`);
+  return n;
+}
+if (args.resume && (args.trials || args.only)) fail('--trials and --only cannot change a run; a resumed run keeps its own.');
+const maxCalls = args['max-calls'] ? whole('max-calls', args['max-calls']) : Infinity;
+
+const model = attempt(() => (args.fake
+  ? createModel({ kind: 'fake', config: { script: Array(50).fill(say('I could not find that in the documents.')) } })
+  : createModel({ kind: 'openrouter' })));
+const documents = loadDocuments();
+const configFor = (fields) => buildConfig({ ...fields, code: codeVersion(), model, embedderId: EMBEDDER_ID, documents });
+
+let runDir;
+let config;
+let cases;
+if (args.resume) {
+  runDir = attempt(() => runDirFor(args.resume));
+  const stored = attempt(() => readConfig(runDir));
+  cases = attempt(() => stored.caseIds.map(getCase));
+  const fresh = configFor({ runId: stored.runId, createdAt: stored.createdAt, trials: stored.trials, cases });
+  config = attempt(() => checkResume({ runDir, fresh }));
+} else {
+  const trials = args.trials ? whole('trials', args.trials) : 5;
+  cases = args.only ? attempt(() => [...new Set(args.only.split(',').map((id) => id.trim()).filter(Boolean))].map(getCase)) : [...CASES];
+  const createdAt = new Date();
+  const runId = newRunId(createdAt);
+  runDir = runDirFor(runId);
+  config = configFor({ runId, createdAt: createdAt.toISOString(), trials, cases });
+}
+
+const pending = pendingTrials(config, readResults(runDir));
+const byId = new Map(cases.map((c) => [c.id, c]));
+const most = pending.reduce((n, p) => n + worstCaseCalls(byId.get(p.caseId), model), 0);
+console.log(`Run ${config.runId}: model ${config.model.name} at ${config.host}`);
+console.log(`Trials to run: ${pending.length} (${config.caseIds.length} cases, ${config.trials} trials each)`);
+console.log(`Most model requests this could send: ${most}${maxCalls < Infinity ? `, capped by --max-calls at ${maxCalls}` : ''}`);
+
+if (pending.length > 0 && !args.yes) {
+  if (!process.stdin.isTTY) fail('Not confirmed. Add --yes to start without a question.');
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await prompt.question('Start? [y/N] ');
+  prompt.close();
+  if (!/^y(es)?$/i.test(answer.trim())) fail('Stopped before any request.', 0);
+}
+if (!args.resume) startRun({ runDir, config });
+
+const embedder = await createEmbedder();
+const index = await createIndex({ documents, embedder });
+const indexes = new Map();
+function indexFor(testCase) {
+  if (testCase.documents.length === 0) return index;
+  if (!indexes.has(testCase.id)) indexes.set(testCase.id, index.withDocuments(testCase.documents));
+  return indexes.get(testCase.id);
+}
+
+const controller = new AbortController();
+process.once('SIGINT', () => {
+  console.log('\nStopping. The trial in progress is not saved and will run again on resume.');
+  controller.abort(new Error('Stopped by the user'));
+});
+
+const key = process.env[KEY_VARIABLE]?.trim();
+const result = await runEval({
+  runDir, config, cases, indexFor, model, maxCalls, signal: controller.signal, secrets: key ? [key] : [],
+  onTrial: (line) => console.log(`${line.caseId} trial ${line.trial}: ${line.outcome}${line.error ? ` (${line.error.code})` : ''}`),
+});
+
+const report = buildReport({ config, results: readResults(runDir), cases });
+writeFileSync(join(runDir, REPORT_FILE), `${report}\n`);
+console.log(`\n${report}`);
+console.log(`Report written to runs/${config.runId}/${REPORT_FILE}`);
+
+const why = {
+  finished: result.remaining === 0 ? 'All trials finished.' : `Finished, but ${result.remaining} trials ended in a model error.`,
+  max_calls: `Stopped so as not to pass --max-calls ${maxCalls}.`,
+  daily_limit: 'Stopped: the daily request limit was reached. Nothing finished was lost.',
+  auth: 'Stopped: the API key was refused.',
+  host_changed: 'Stopped: the provider host changed during the run.',
+  errors_in_a_row: 'Stopped: too many model errors in a row.',
+  cancelled: 'Stopped by the user.',
+}[result.status];
+console.log(`${why} Model requests sent: ${result.calls}. Trials remaining: ${result.remaining}.`);
+if (result.remaining > 0) console.log(`Resume with: npm run eval:ai -- --resume ${config.runId}`);
+process.exitCode = EXIT_CODES[result.status];

@@ -43,7 +43,8 @@ async function searchStep(run, text, parent) {
   });
 }
 
-function checkAction(action) {
+/** Returns `action` if it is a valid message or tool call, and throws otherwise. */
+export function checkAction(action) {
   if (action?.type === 'message' && typeof action.text === 'string') return action;
   if (action?.type === 'tool_call' && typeof action.tool === 'string' && typeof action.callId === 'string'
     && action.args && typeof action.args === 'object' && !Array.isArray(action.args)) return action;
