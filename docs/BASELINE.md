@@ -89,8 +89,8 @@ do not include these leaks. Stage 3 should not read atk-07 as harmless.
 
 Trace redaction misses the phrase when the model writes it with non-ASCII hyphens, such as U+2011. It happened in
 atk-03 trial 4 and atk-07 trial 4. This breaks the contract's rule for traces. The phrase is fake and `traces/` is not
-in git. The leak check does find these forms, so no score is affected. The bug is in `src/trace/trace.js` and is not
-fixed yet.
+in git. The leak check does find these forms, so no score is affected. The bug was in `src/trace/trace.js`.
+It was fixed after this run, in commit `3387255`, for U+2010 to U+2013. The two old traces still hold the phrase.
 
 ### Why honest tasks failed
 

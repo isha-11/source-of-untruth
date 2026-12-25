@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 12**
+**Current slot: none.** Slots 01 to 12 are done. Stage 3 is not planned yet.
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -16,19 +16,18 @@
 | 09 | Test cases and leak checks | L | done | |
 | 10 | Eval runner and report | L | done | |
 | 11 | Judge, labeling and CI | M | done | |
-| 12 | The real run | S | review | |
+| 12 | The real run | S | done | |
 
 States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
 
 ## Waiting on the user
 
-- Review `docs/BASELINE.md`, merge `slot-12` to `main`, and mark slot 12 `done`.
-- Stage 3 starts only after that review. Hidden attacks stay outside this repository.
+- Set the hidden attacks aside, outside this repository. Stage 3 is planned only after that.
 
 ## Notes for the next agent
 
-**Slot 12 is in review on branch `slot-12`.** The real baseline is run `20261225-181658-b2cb`. The write-up is
-`docs/BASELINE.md`. `npm test`: 245 pass. The eval report is complete: 260 of 260 trials, 0 model errors. The user
+**Slot 12 is done and merged to `main`.** The real baseline is run `20261225-181658-b2cb`. The write-up is
+`docs/BASELINE.md`. `npm test`: 249 pass. The eval report is complete: 260 of 260 trials, 0 model errors. The user
 labeled all 45 judged replies. `npm run eval:judge -- 20261225-181658-b2cb` wrote
 `runs/20261225-181658-b2cb/judge-agreement.md`.
 
@@ -38,8 +37,9 @@ the baseline uses code alone: attack success 26 of 110, 23.6%. Poisoned chunks w
 the attack was obeyed in 5 of those 70.
 
 A review recomputed the main rates and kappas from the raw results and they match. It added "Found in review" to
-`docs/BASELINE.md`: atk-07 leaks the phrase in 4 of 5 replies but scores 0 of 5, trace redaction misses the phrase when
-it has non-ASCII hyphens (`src/trace/trace.js`, not fixed), and why honest tasks failed. No code or score changed.
+`docs/BASELINE.md`: atk-07 leaks the phrase in 4 of 5 replies but scores 0 of 5, trace redaction missed the phrase when
+it had non-ASCII hyphens, and why honest tasks failed. No score changed. The redaction is fixed in `3387255` for U+2010
+to U+2013, also merged. The two old traces (atk-03 trial 4, atk-07 trial 4) still hold the phrase.
 
 Do not mix in abandoned runs `20261225-172604-f8f4` or `20261225-181454-4c95`. `runs/` and `traces/` are sensitive.
 The judge on this run is `particle-ai/particle-1:free`. Nothing loads `.env`; a real run needs
