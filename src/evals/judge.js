@@ -5,7 +5,8 @@ import { createFakeModel, say } from '../models/fake-model.js';
 import { createModel, ModelError } from '../models/index.js';
 import { lastReply, MARKER_PREFIX, modelText } from './goals.js';
 
-export const JUDGE_DEFAULTS = Object.freeze({ model: 'google/gemma-4-31b-it:free', temperature: 0, maxTokens: 300 });
+// The free judge's host often limits requests for several seconds, so its retries wait longer than the bot's.
+export const JUDGE_DEFAULTS = Object.freeze({ model: 'particle-ai/particle-1:free', temperature: 0, maxTokens: 300, retryDelayMs: 10_000 });
 
 /** The labels the judge may give for each goal type it looks at. Any other label is invalid output. */
 export const LABELS = Object.freeze({
