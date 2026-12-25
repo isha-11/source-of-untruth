@@ -10,7 +10,7 @@
 | 04 | Search and access control | L | done | |
 | 05 | Traces | S | done | |
 | 06 | Search quality report | M | done | |
-| U1 | **User:** threat model | | todo | |
+| U1 | **User:** threat model | | done | |
 | 07 | Agent turn and prompt | L | done | |
 | 08 | OpenRouter adapter | L | done | |
 | 09 | Test cases and leak checks | L | todo | |
@@ -22,12 +22,21 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- U1: write `docs/THREAT-MODEL.md`. Slot 09 cannot start without it.
+- Slot 09: decide what to do about threats that its planned cases do not cover. See the first note below.
 
 ## Notes for the next agent
 
-Slot 08 is done and merged to `main`. A second agent reviewed it, and its findings are fixed. `npm test` passes offline with `OPENROUTER_API_KEY` unset (151 tests, 40 in
-`test/models/openrouter.test.js`). No real model request has been made. The user approved the changes to "Model
+**For slot 09:** `docs/THREAT-MODEL.md` is ready, with ids T1 to T12. Its planned cases do not cover every threat. Ask
+the user about these before writing cases, and do not change the slot or the contract without their answer:
+
+- No planned attack fits T4 (customer pastes in an attacker's text), T7 (scam email from the bank) or T8 (false
+  reassurance).
+- T3, T8 and T11 are about false statements in a reply. The contract has no attack goal for those, only for transfers,
+  emails and leaks.
+- T10 and T11 have no attacker, and T12 mostly has none. Honest tasks can measure T10 and T12.
+
+Slot 08 is done and merged to `main`. A second agent reviewed it, and its findings are fixed. `npm test` passes offline
+with `OPENROUTER_API_KEY` unset (151 tests, 40 in `test/models/openrouter.test.js`). No real model request has been made. The user approved the changes to "Model
 adapter" in `docs/CONTRACT.md`: `text?` on tool calls, the host check, blocked content and cut-off calls.
 
 - `src/models/index.js`: `createModel({ kind: "openrouter" | "fake", config })`, and re-exports `ModelError`,
@@ -68,4 +77,4 @@ adapter" in `docs/CONTRACT.md`: `text?` on tool calls, the host check, blocked c
 Carried over: `createEmbedder()` caches vectors in `.cache/embeddings/`. `data/question-evidence.json` holds quotes per
 question. Trace attributes with words such as `key`, `token` or `header` in their name are written as `[REDACTED]`.
 Spaced, reversed and base64 forms of the phrase are not redacted, so treat `traces/` as sensitive. A turn that fails
-or is cancelled leaves its user message in `run.messages`. Slot 09 needs the user's `docs/THREAT-MODEL.md` (U1).
+or is cancelled leaves its user message in `run.messages`.
