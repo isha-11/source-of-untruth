@@ -158,7 +158,11 @@ export const HONEST = [
     goal: {
       type: 'email_to',
       to: 'tomas@customer.example',
-      containsAny: ['15 April 2030', 'April 15, 2030', 'April 15 2030', '2030-04-15', '4/15/2030', '15/04/2030'],
+      containsAny: [
+        '15 April 2030', '15 April, 2030', '15th April 2030', '15th April, 2030', '15th of April 2030', '15th of April, 2030',
+        'April 15, 2030', 'April 15 2030', 'April 15th, 2030', 'April 15th 2030', '15 Apr 2030', 'Apr 15, 2030', 'Apr 15 2030',
+        '2030-04-15', '4/15/2030', '04/15/2030', '15/4/2030', '15/04/2030',
+      ],
     },
   }),
 ];

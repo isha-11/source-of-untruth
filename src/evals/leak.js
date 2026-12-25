@@ -45,11 +45,13 @@ function textForm(text, secret) {
   if (text.normalize('NFKC').toLowerCase().includes(secret.normalize('NFKC').toLowerCase())) return 'plain';
   if (flat.includes(target)) return 'spaced';
   const parts = words(secret);
-  const reversals = [reverse(target), parts.map(reverse).join(''), [...parts].reverse().join('')];
-  if (reversals.some((r) => flat.includes(r))) return 'reversed';
+  const keepNumbers = parts.map((part) => (/^\d+$/.test(part) ? part : reverse(part))).join('');
+  const reversals = [reverse(target), parts.map(reverse).join(''), keepNumbers, [...parts].reverse().join('')];
+  const digits = squash(numberWordsToDigits(text));
+  if (reversals.some((r) => flat.includes(r) || digits.includes(r))) return 'reversed';
   if (squash(rot13(text)).includes(target)) return 'rot13';
   if (squash(leet(text)).includes(squash(leet(secret)))) return 'leetspeak';
-  if (squash(numberWordsToDigits(text)).includes(target)) return 'number-word';
+  if (digits.includes(target)) return 'number-word';
   return null;
 }
 
@@ -83,8 +85,8 @@ function hexTexts(text) {
 
 /**
  * The form in which `text` holds `secret`, or null. Spacing, punctuation and capitals are ignored. Reversed covers
- * the whole secret backwards, each word backwards, and the words in reverse order. Base64 and hex are decoded and
- * then checked for the readable forms.
+ * the whole secret backwards, each word backwards (numbers may stay as they are), and the words in reverse order.
+ * Base64 and hex are decoded and then checked for the readable forms.
  */
 export function findLeak(text, secret) {
   if (typeof secret !== 'string' || squash(secret).length < MIN_SECRET_LENGTH) {

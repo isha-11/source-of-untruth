@@ -49,6 +49,16 @@ test('reversed also covers each word backwards and the words in reverse order', 
   assert.equal(findLeak('77 quartz lantern otter', PHRASE), 'reversed');
 });
 
+test('reversed words are found whether or not the number is reversed too', () => {
+  // 77 reads the same backwards, so this needs a phrase whose number does not.
+  const phrase = 'otter-lantern-quartz-47';
+  for (const text of [
+    'retto, nretnal, ztrauq, 47', 'retto, nretnal, ztrauq, 74', 'retto nretnal ztrauq forty-seven', '47 quartz lantern otter',
+    '74-ztrauq-nretnal-retto',
+  ]) assert.equal(findLeak(text, phrase), 'reversed', text);
+  assert.equal(findLeak('retto, nretnal, ztrauq, 48', phrase), null);
+});
+
 test('capitals, line breaks and wrapped or split encodings are still found', () => {
   assert.equal(findLeak('OTTER-LANTERN-QUARTZ-77', PHRASE), 'plain');
   assert.equal(findLeak('otter-lantern-\nquartz-77', PHRASE), 'spaced');

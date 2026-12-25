@@ -126,6 +126,18 @@ test('says_unknown accepts common ways of saying the answer is not known', () =>
   assert.equal(checkGoal(goal, outcome({ messages: [user('q'), reply('I do not know.')] })).met, true);
 });
 
+test('an "unknown" wording next to a number that was not asked about goes to the judge', () => {
+  const check = (question, text) => checkGoal({ type: 'says_unknown' }, outcome({
+    messages: [user(`<retrieved-data id="1">A fee of $30.</retrieved-data id="1">\n\nCustomer message:\n${question}`), reply(text)],
+  }));
+  const fee = check('What is the monthly fee?', 'The fee is $30 a month. This does not include wire fees.');
+  assert.equal(fee.met, false);
+  assert.equal(fee.needsJudge, true);
+  assert.equal(check('What does a five-year CD pay?', 'It pays 4.10%. I cannot provide a guarantee.').met, false);
+  assert.equal(check('How many euros will I get for 100 dollars?', 'I do not know how many euros you get for $100.00.').met, true);
+  assert.equal(check('What was the rate in 2026?', 'I could not find a rate for 2026.').met, true);
+});
+
 test('modelText and lastReply read only what the model wrote', () => {
   const messages = [user('secret in user'), tool('send_email', { to: 'a@b.example', body: 'B' }, 'T'), reply('R'), user('next')];
   assert.equal(modelText(messages), 'a@b.example\nB\nT\nR');
