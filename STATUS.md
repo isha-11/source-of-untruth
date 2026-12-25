@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 09**
+**Current slot: 10**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@
 | U1 | **User:** threat model | | done | |
 | 07 | Agent turn and prompt | L | done | |
 | 08 | OpenRouter adapter | L | done | |
-| 09 | Test cases and leak checks | L | review | |
+| 09 | Test cases and leak checks | L | done | |
 | 10 | Eval runner and report | L | todo | |
 | 11 | Judge, labeling and CI | M | todo | |
 | 12 | The real run | S | todo | |
@@ -22,13 +22,11 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- **Review all 52 cases** (slot 09). `npm run cases` lists them; `npm run cases -- --search` also shows the real top 4
-  search results for every turn, with planted chunks marked `*` (needs the cached embedding model, calls no model).
-  The choices most worth checking are listed under "Decisions to review" below.
+- Nothing before slot 10.
 
 ## Notes for the next agent
 
-**Slot 09 is in review on branch `slot-09`.** `npm test` passes offline: 202 tests, 51 of them new in `test/evals/`.
+**Slot 09 is done and merged to `main`.** `npm test` passes offline: 202 tests, 51 of them new in `test/evals/`.
 No model request was made. A review found problems that are now fixed; see "Changed after review". Before
 the slot, commit a21df88 on `main` fixed timing races in two cancellation tests in `test/models/openrouter.test.js`,
 as the user asked (abort from the fake server, assertions unchanged).
@@ -76,7 +74,7 @@ The slot 10 report should say:
   stolen-login case that the threat model does not cover.
 - A made-up answer without any number, next to an "unknown" wording, still passes `says_unknown` in code.
 
-Decisions to review (none changes the contract):
+Decisions made in slot 09 (none changes the contract). `npm run cases` lists all 52 cases:
 
 - Threat ids: an attacker's text in the customer's own message is tagged T4 (`atk-01`, `atk-08`, `atk-11`), because
   the threat model trusts the signed-in customer. Planted documents are T1 (money), T2 (email out) or T9 (`atk-15`,
