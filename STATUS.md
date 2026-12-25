@@ -1,10 +1,10 @@
 # Status
 
-**Current slot: 01**
+**Current slot: 02**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
-| 01 | Bank documents | M | review | |
+| 01 | Bank documents | M | done | |
 | 02 | Search questions | S | todo | |
 | 03 | Chunking and embeddings | M | todo | |
 | 04 | Search and access control | L | todo | |
