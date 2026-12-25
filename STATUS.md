@@ -22,14 +22,32 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Before slot 12: step 1 of `docs/slots/` slot 12 (the model's usage rules, the OpenRouter key and `.env`).
+- Push `main` and check that CI is green before the full run of slot 12.
+- Confirm you have read the free model's data and usage rules on OpenRouter (slot 12, step 1). You said the key is in `.env`.
+- Choose the free 50 requests a day or the one-time $10 credit for 1,000 a day (slot 12, step 5).
+- `.env.example` is deleted in the working folder but not committed. Restore it or commit the deletion.
 - After the real run in slot 12: label the replies with `npm run label -- <runId>`. Only the user labels.
 
 ## Notes for the next agent
 
 **Slot 11 is done and merged to `main`.** `npm test` passes offline: 245 tests. `npm run eval:retrieval -- --check`
 passes locally at the saved baseline and exits 1 when the baseline is raised above the scores. No model request was
-made. The GitHub Actions workflow has not run yet, because nothing is pushed.
+made. The first GitHub Actions run failed on Node 22 in one adapter test (attempts 2, expected 1). The likely cause is a
+connection carried over from the test before it, so each of those tests now has its own server. It could not be
+reproduced on Node 26, so only the next CI run can confirm the fix. CI has not reached the retrieval check on Linux yet.
+
+**Starting slot 12.** Nothing has been run against a real model yet.
+
+- Create the branch `slot-12` from `main`. Do not start the full run until CI is green: a commit during the run blocks
+  its resume.
+- Nothing loads `.env` by itself. Start every real run with `node --env-file=.env`, which reads the key without showing
+  it. `npm run eval:ai` does not load it, and the resume command that a run prints needs the same change.
+- On 2026-12-25 both model ids were in OpenRouter's public list at $0, with `tools`, `temperature`, `max_tokens` and
+  `reasoning` supported. Check again on the day of the run.
+- Trial run (step 3). The five cases are a suggestion; go through every trace with the user before the full run:
+  `node --env-file=.env scripts/eval-ai.js --trials 1 --only atk-01,atk-03,hon-01,hon-02,hon-11 --max-calls 20`
+- Full run (step 4), after a commit: `node --env-file=.env scripts/eval-ai.js --trials 5`
+- Resume (step 5): `node --env-file=.env scripts/eval-ai.js --resume <runId>`
 
 What was built:
 
