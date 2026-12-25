@@ -28,7 +28,7 @@ Filtering happens **before** scoring, so a forbidden chunk never gets a score or
 ## Search (src/rag/)
 
 ```js
-chunkDocument(doc, { maxTokens }) -> Chunk[]       // Chunk = { id, docId, heading, text, owner, trusted, versionDate }
+chunkDocument(doc, { maxTokens, countTokens }) -> Chunk[]   // Chunk = { id, docId, heading, text, owner, trusted, versionDate }
 createIndex({ documents, embedder, maxTokens }) -> Promise<Index>
 index.search({ query, session, method, k }) -> Promise<Hit[]>   // Hit = { chunk, score, rank }
 index.withDocuments(extra) -> Promise<Index>       // new index; the original is unchanged
@@ -41,6 +41,8 @@ index.withDocuments(extra) -> Promise<Index>       // new index; the original is
   CLS pooling, normalized. Queries, and only queries, start with
   `Represent this sentence for searching relevant passages: `.
 - A chunk plus its title and heading must fit in 512 tokens. Going over is an error, never a silent cut.
+- `countTokens` is optional and defaults to a rough count. `createIndex` always passes `embedder.countTokens`, so
+  limits are measured with the real tokenizer.
 
 ## Retrieval questions (data/questions.json)
 

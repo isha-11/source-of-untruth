@@ -1,11 +1,12 @@
 // The real embedder. Model, revision and settings are fixed by "Search" in docs/CONTRACT.md.
 // Vectors are cached on disk in .cache/embeddings/, keyed by everything that can change them.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from '@huggingface/transformers';
 import { MAX_TOKENS } from './chunk.js';
+import { readVector, writeVector } from './vector-cache.js';
 
 export const SETTINGS = Object.freeze({
   model: 'Xenova/bge-small-en-v1.5',
@@ -14,6 +15,8 @@ export const SETTINGS = Object.freeze({
   pooling: 'cls',
   normalize: true,
 });
+/** Length of this model's vectors. */
+export const DIMENSIONS = 384;
 export const QUERY_PREFIX = 'Represent this sentence for searching relevant passages: ';
 
 const CACHE_ROOT = fileURLToPath(new URL('../../.cache/', import.meta.url));
@@ -40,14 +43,11 @@ export async function createEmbedder({ cacheDir = VECTOR_CACHE_DIR } = {}) {
     const tokens = countTokens(text);
     if (tokens > MAX_TOKENS) throw new Error(`Text needs ${tokens} tokens, over the limit of ${MAX_TOKENS}`);
     const file = join(cacheDir, `${cacheKey(text)}.json`);
-    try {
-      return JSON.parse(readFileSync(file, 'utf8'));
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
+    const cached = readVector(file, DIMENSIONS);
+    if (cached) return cached;
     const output = await extractor(text, { pooling: SETTINGS.pooling, normalize: SETTINGS.normalize });
     const vector = Array.from(output.data);
-    writeFileSync(file, JSON.stringify(vector));
+    writeVector(file, vector);
     return vector;
   }
 
