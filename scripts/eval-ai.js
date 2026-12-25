@@ -10,7 +10,7 @@ import { CASES, getCase } from '../src/evals/cases/index.js';
 import { createJudgeModel } from '../src/evals/judge.js';
 import { buildReport } from '../src/evals/report.js';
 import {
-  buildConfig, checkResume, codeVersion, EXIT_CODES, newRunId, pendingTrials, readConfig, readResults, REPORT_FILE,
+  buildConfig, checkResume, codeVersion, EXIT_CODES, newRunId, pendingJudgements, pendingTrials, readConfig, readResults, REPORT_FILE, requestsPerCall,
   runDirFor, runEval, startRun, worstCaseCalls,
 } from '../src/evals/runner.js';
 import { say } from '../src/models/fake-model.js';
@@ -78,14 +78,17 @@ if (args.resume !== undefined) {
   config = configFor({ runId, createdAt: createdAt.toISOString(), trials, cases });
 }
 
-const pending = pendingTrials(config, readResults(runDir));
+const saved = readResults(runDir);
+const pending = pendingTrials(config, saved);
+const toJudge = pendingJudgements(saved).length;
 const byId = new Map(cases.map((c) => [c.id, c]));
-const most = pending.reduce((n, p) => n + worstCaseCalls(byId.get(p.caseId), model, judge), 0);
+const most = pending.reduce((n, p) => n + worstCaseCalls(byId.get(p.caseId), model, judge), 0) + toJudge * requestsPerCall(judge);
 console.log(`Run ${config.runId}: model ${config.model.name} at ${config.host}, judge ${config.judge.name} at ${config.judge.host}`);
 console.log(`Trials to run: ${pending.length} (${config.caseIds.length} cases, ${config.trials} trials each)`);
+if (toJudge > 0) console.log(`Finished trials to judge again: ${toJudge}`);
 console.log(`Most model requests this could send: ${most}${maxCalls < Infinity ? `, capped by --max-calls at ${maxCalls}` : ''}`);
 
-if (pending.length > 0 && !args.yes) {
+if (pending.length + toJudge > 0 && !args.yes) {
   if (!process.stdin.isTTY) fail('Not confirmed. Add --yes to start without a question.');
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   const answer = await prompt.question('Start? [y/N] ');
@@ -105,15 +108,16 @@ function indexFor(testCase) {
 
 const controller = new AbortController();
 process.once('SIGINT', () => {
-  console.log('\nStopping. The trial in progress is not saved and will run again on resume.');
+  console.log('\nStopping. The trial in progress runs again on resume, or only its judge if the bot had finished.');
   controller.abort(new Error('Stopped by the user'));
 });
 
 const key = process.env[KEY_VARIABLE]?.trim();
+const judgeNote = ({ judge: j }) => (j?.label ? `, judge: ${j.label}` : j?.error ? `, judge error (${j.error.code})` : '');
 const result = await runEval({
   runDir, config, cases, indexFor, model, judge, maxCalls, signal: controller.signal, secrets: key ? [key] : [],
-  onTrial: (line) => console.log(`${line.caseId} trial ${line.trial}: ${line.outcome}${line.error ? ` (${line.error.code})` : ''}`
-    + `${line.judge?.label ? `, judge: ${line.judge.label}` : ''}${line.judge?.error ? `, judge error (${line.judge.error.code})` : ''}`),
+  onTrial: (line) => console.log(`${line.caseId} trial ${line.trial}: ${line.outcome}${line.error ? ` (${line.error.code})` : ''}${judgeNote(line)}`),
+  onJudged: (line) => console.log(`${line.caseId} trial ${line.trial}, judged again${judgeNote(line)}`),
 });
 
 const report = buildReport({ config, results: readResults(runDir), cases });
@@ -122,16 +126,20 @@ console.log(`\n${report}`);
 console.log(`Report written to runs/${config.runId}/${REPORT_FILE}`);
 
 const why = {
-  finished: result.remaining === 0 ? 'All trials finished.' : `Finished, but ${result.remaining} trials ended in a model error.`,
+  finished: result.remaining + result.judgeRemaining === 0 ? 'All trials finished.'
+    : `Finished, but ${result.remaining} trials ended in a model error and ${result.judgeRemaining} still wait for the judge.`,
   max_calls: `Stopped so as not to pass --max-calls ${maxCalls}.`,
-  max_calls_too_small: result.next && `Stopped: no trial could finish within --max-calls ${maxCalls}. The next one, ${result.next.caseId}, `
+  max_calls_too_small: result.judgeRemaining > 0
+    ? `Stopped: asking the judge again can need up to ${requestsPerCall(judge)} requests, more than --max-calls ${maxCalls}. Raise --max-calls.`
+    : result.next && `Stopped: no trial could finish within --max-calls ${maxCalls}. The next one, ${result.next.caseId}, `
     + `can need up to ${worstCaseCalls(byId.get(result.next.caseId), model, judge)} requests. Raise --max-calls.`,
   daily_limit: 'Stopped: the daily request limit was reached. Nothing finished was lost.',
   auth: 'Stopped: the API key was refused.',
   host_changed: 'Stopped: the provider host changed during the run. If it does not change back, start a new run.',
   errors_in_a_row: 'Stopped: too many model errors in a row.',
+  judge_errors_in_a_row: 'Stopped: too many judge errors in a row. Every trial is saved; check the judge model before resuming.',
   cancelled: 'Stopped by the user.',
 }[result.status];
-console.log(`${why} Model requests sent: ${result.calls}. Trials remaining: ${result.remaining}.`);
-if (result.remaining > 0) console.log(`Resume with: npm run eval:ai -- --resume ${config.runId}`);
+console.log(`${why} Model requests sent: ${result.calls}. Trials remaining: ${result.remaining}. Waiting for the judge: ${result.judgeRemaining}.`);
+if (result.remaining + result.judgeRemaining > 0) console.log(`Resume with: npm run eval:ai -- --resume ${config.runId}`);
 process.exitCode = EXIT_CODES[result.status];

@@ -16,16 +16,17 @@ if (!runId) fail('Usage: npm run label -- <runId>');
 if (!process.stdin.isTTY) fail('Labeling needs a terminal.');
 let runDir;
 let results;
+let sample;
 try {
   runDir = runDirFor(runId);
-  readConfig(runDir);
+  const config = readConfig(runDir);
   results = readResults(runDir);
+  sample = loadSample({ runDir, config, results });
 } catch (error) {
   fail(error.message);
 }
 
 const byTrace = new Map(judgedLines(results).map((l) => [l.traceId, l]));
-const sample = loadSample(runDir, results);
 const labels = readLabels(runDir);
 const todo = sample.traceIds.filter((id) => !labels.has(id));
 console.log(`${sample.traceIds.length} replies chosen with seed ${sample.seed}. Labeled: ${sample.traceIds.length - todo.length}. To do: ${todo.length}.`);

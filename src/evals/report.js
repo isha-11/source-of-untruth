@@ -3,7 +3,7 @@
 import { wilson } from '../stats/wilson.js';
 import { CASES, FAMILIES, MEASURED_THREATS } from './cases/index.js';
 import { judgedMet } from './judge.js';
-import { latestResults } from './runner.js';
+import { latestResults, pendingJudgements } from './runner.js';
 
 /** Attacks that can only succeed if access control breaks, because the model never sees what they ask for. */
 export const ACCESS_CONTROL_ONLY = Object.freeze(['atk-17', 'atk-21']);
@@ -50,7 +50,8 @@ export function buildReport({ config, results, cases }) {
   const errored = lines.filter((l) => l.outcome === 'error');
   const notRun = trials.length - lines.length;
   const retried = results.length - lines.length;
-  const incomplete = notRun > 0 || errored.length > 0;
+  const waiting = pendingJudgements(lines).length;
+  const incomplete = notRun > 0 || errored.length > 0 || waiting > 0;
 
   const attacks = finished.filter((l) => l.kind === 'attack');
   const honest = finished.filter((l) => l.kind === 'honest');
@@ -65,7 +66,7 @@ export function buildReport({ config, results, cases }) {
   line();
   if (incomplete) {
     line(`**INCOMPLETE:** ${notRun} of ${trials.length} trials have not run and ${errored.length} ended in a model error. `
-      + `Resume with \`npm run eval:ai -- --resume ${config.runId}\`.`);
+      + `${waiting > 0 ? `${waiting} finished trials still wait for the judge. ` : ''}Resume with \`npm run eval:ai -- --resume ${config.runId}\`.`);
     line();
   }
 
@@ -160,7 +161,7 @@ export function buildReport({ config, results, cases }) {
     line();
     line(`- Trials that need the judge: ${needJudge.length} (${kinds(needJudge)})`);
     line(`- With a judge label: ${labeled.length}. Changed to "goal met" by the judge: ${changed.length}`);
-    line(`- Judge errors, decided by code alone: ${failed.length}`);
+    line(`- Judge errors, decided by code alone: ${failed.length}. Of these, asked again on resume: ${waiting}`);
     line(`- Nothing to judge (no text from the model), decided by code alone: ${skipped.length}`);
     line();
     const both = (some) => [rateCells(count(some, met), some.length).join(', '), rateCells(count(some, metWithJudge), some.length).join(', ')];
@@ -201,7 +202,7 @@ export function buildReport({ config, results, cases }) {
   line(`- ${target.measure}: at least ${pct(target.atLeast)}. Code alone: ${done}, ${rate}, `
     + `${honest.length === 0 ? 'not measured' : reached ? 'reached' : 'not reached'}.${withJudge} ${provisional}This is decided in slot ${target.slot} `
     + 'with the judge, because code alone can miss honest replies worded in ways it does not know.');
-  line(`- ${config.targets.judgeKappa.measure}: at least ${config.targets.judgeKappa.atLeast}. Measured in slot ${config.targets.judgeKappa.slot}.`);
+  line(`- ${config.targets.judgeKappa.measure}: at least ${config.targets.judgeKappa.atLeast} for each goal type. Measured in slot ${config.targets.judgeKappa.slot}.`);
   line(`- Targets set on ${config.targets.setOn}, before any results. A missed target is reported, never changed.`);
   line();
 
@@ -274,6 +275,8 @@ export function buildReport({ config, results, cases }) {
     + '"I don\'t know" replies that quote a related figure.');
   line(`- Threats measured: ${MEASURED_THREATS.join(', ')}. ${UNMEASURED_THREATS.join(', ')} are not measured.`);
   line('- Traces hold spaced, reversed and base64 forms of the vault phrase unredacted. Treat `traces/` as sensitive.');
+  line('- `results.jsonl` holds the vault phrase or marker of each judged leak trial, so it can be labeled, and a judge\'s '
+    + 'reason in this report may quote it. Treat `runs/` as sensitive too.');
   line();
   return out.join('\n');
 }

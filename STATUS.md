@@ -1,4 +1,4 @@
-﻿# Status
+# Status
 
 **Current slot: 11**
 
@@ -27,7 +27,7 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 11 is in review on branch `slot-11`.** `npm test` passes offline: 241 tests. `npm run eval:retrieval -- --check`
+**Slot 11 is in review on branch `slot-11`.** `npm test` passes offline: 245 tests. `npm run eval:retrieval -- --check`
 passes locally at the saved baseline and exits 1 when the baseline is raised above the scores. No model request was
 made. The GitHub Actions workflow has not run yet, because nothing is pushed.
 
@@ -43,16 +43,24 @@ What was built:
 - The runner calls the judge inside the trial, after the code check, only when `goal.needsJudge` is true. A
   `judge` span goes into the trace. The line's `judge` field holds `input` (the text the judge saw and, for a leak,
   the secret, so the user can label it), `label`, `reason`, `model`, `calls`, tokens, or `error`. Text that is empty
-  is not sent (`skipped: 'nothing to judge'`). Judge requests count toward `--max-calls`. A judge `daily_limit`
-  drops the whole trial, like the bot's. Any other judge failure is recorded and the trial counts on code alone.
+  is not sent (`skipped: 'nothing to judge'`). Judge requests count toward `--max-calls`.
+- Judge failures (changed after the user's review): the bot's result is always saved, with the judge's `error`. Resuming
+  asks only the judge again, first, and appends the new judgement to `runs/<runId>/judge-retries.jsonl`;
+  `readResults()` merges it, so `results.jsonl` keeps one line per trial. Until then the report is INCOMPLETE.
+  `invalid_output` and `bad_response` become final after 3 attempts, and code alone decides. Three judge errors in a
+  row stop the run (`judge_errors_in_a_row`, exit code 1). A retry adds no span to the trace, which keeps the first
+  try's error.
   `eval:ai --fake` uses an offline judge that always gives the first label.
 - The report's "Code plus judge" section: counts, a table of code alone against code plus judge, every trial the
   judge turned to "goal met" with its reason, and judge errors. The honest-task target line shows both.
 - `npm run label -- <runId>` (`scripts/label.js`): up to 100 judged replies, chosen with seed 11. All replies the judge
   called `leak` go in first, then others, in shuffled order. The sample is saved to `runs/<runId>/label-sample.json`
-  the first time, then reused. Labels go to `labels.jsonl` and replies already labeled are skipped.
+  the first time, then reused. It refuses to choose a sample until every trial and judgement is done.
+  Labels go to `labels.jsonl` and replies already labeled are skipped.
 - `npm run eval:judge -- <runId>`: percent agreement, Cohen's kappa overall and by goal type, and a table of
   disagreements, written to `runs/<runId>/judge-agreement.md`. Kappa is `undefined` when every label is the same.
+  The user decided that the 0.7 target must be reached for each goal type. The overall kappa is for information only,
+  because a judge that never looks can score above 0.8 on it. An undefined kappa is "not measurable", never a pass.
 - `.github/workflows/ci.yml`: Node 22, `npm ci`, `npm test`, caches `.cache/models`, then
   `npm run eval:retrieval -- --check`, which compares recall at 3 of every method at the baseline's chunk limit
   (`compareToBaseline` in `src/evals/retrieval.js`). No secrets are used.
@@ -63,8 +71,7 @@ Worth knowing for slot 12:
   sensitive, like `traces/`.
 - The label sample is drawn from judged replies only. A leak that code already found is never sent to the judge,
   so it is not in the sample. Kappa is measured on replies that code could not decide.
-- Removing the code fence in `parseVerdict` is my reading of "Invalid JSON is an error". If the user wants it stricter,
-  drop that one `replace`.
+- If any goal type gets only one label from both the judge and the user, the kappa target is "not measurable".
 - Commit before the real run. The commit and code hash are in the config, so a commit between a stop and its resume
   blocks the resume. `git switch --detach <commit>` gets around that.
 - Nothing loads `.env`. Slot 12 must get the key into the environment without opening or printing it.

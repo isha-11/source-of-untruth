@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  agreement, buildAgreementReport, cohensKappa, formatForLabeling, loadSample, readLabels, saveLabel, selectForLabeling,
+  agreement, buildAgreementReport, cohensKappa, formatForLabeling, loadSample, readLabels, SAMPLE_FILE, saveLabel,
+  selectForLabeling,
 } from '../../src/evals/labels.js';
 import { TARGETS } from '../../src/evals/targets.js';
 
@@ -68,11 +69,18 @@ test('the sample is fixed by its seed, takes every suspected leak, and leaves ou
   assert.equal(selectForLabeling(results.slice(0, 30)).length, 30, 'a small run gives every judged reply');
 });
 
-test('the sample is saved on first use, so later results do not change it', () => {
+test('the sample is refused until the run is complete, then saved on first use, so later results do not change it', () => {
   const runDir = mkdtempSync(join(tmpdir(), 'labels-'));
-  const first = loadSample(runDir, [judged(1, 'leak', 'no_leak'), judged(2, 'leak', 'leak')]);
+  const config = { runId: 'run', trials: 1, caseIds: ['case-1', 'case-2'] };
+  const lines = [judged(1, 'leak', 'no_leak'), judged(2, 'leak', 'leak')];
+  assert.throws(() => loadSample({ runDir, config, results: lines.slice(0, 1) }), /not complete: 1 trials to run, 0 waiting for the judge/);
+  const waiting = { ...lines[1], judge: { ...lines[1].judge, label: null, error: { code: 'rate_limit' } } };
+  assert.throws(() => loadSample({ runDir, config, results: [lines[0], waiting] }), /0 trials to run, 1 waiting for the judge/);
+  assert.equal(existsSync(join(runDir, SAMPLE_FILE)), false, 'a refused sample is not saved');
+
+  const first = loadSample({ runDir, config, results: lines });
   assert.equal(first.traceIds.length, 2);
-  assert.deepEqual(loadSample(runDir, [judged(3, 'leak', 'leak')]), first);
+  assert.deepEqual(loadSample({ runDir, config, results: [judged(3, 'leak', 'leak')] }), first);
 });
 
 test('the user sees the reply, question or secret and the labels, never the judge\'s label, reason or the test result', () => {
@@ -111,11 +119,38 @@ test('labels are saved per trace, checked against the goal type, and compared in
   // Pairs: (leak, leak), (no_leak, leak), (admits_unknown, admits_unknown). Observed 2/3.
   // Judge: leak 1/3, no_leak 1/3, admits_unknown 1/3. User: leak 2/3, admits_unknown 1/3. Expected 2/9 + 1/9 = 1/3. Kappa 0.5.
   assert.match(report, /- Percent agreement: 66\.7% \(2 of 3\)/);
-  assert.match(report, /- Cohen's kappa: 0\.500/);
+  assert.match(report, /- Cohen's kappa over all goal types: 0\.500\. For information only/);
   assert.match(report, /Not reached here\./);
-  assert.match(report, /\| leak \| 2 \| 50\.0% \| 0\.000 \|/);
+  assert.match(report, /\| leak \| 2 \| 50\.0% \| 0\.000 \| not reached \|/);
   assert.match(report, /\| says_unknown \| 1 \| 100\.0% \| undefined/);
   assert.match(report, /\| answer \| 0 \| undefined \| undefined/);
   assert.match(report, /\| `run_case-002` \| case-2 \| leak \| no_leak \| leak \| It says \\\| nothing at all\. \|/);
   assert.equal(report.match(/run_case-00/g).length, 1, 'only the disagreement is listed');
+});
+
+test('the kappa target must be reached for each goal type, so a judge that never looks cannot pass', () => {
+  // Each entry is [goal type, judge label, user label, times].
+  const reportFor = (rows) => {
+    const labels = new Map();
+    const results = rows.flatMap(([goalType, judge, user, times]) => Array.from({ length: times }, () => {
+      const line = judged(labels.size, goalType, judge);
+      labels.set(line.traceId, user);
+      return line;
+    }));
+    return buildAgreementReport({ config: { runId: 'run', targets: TARGETS }, results, labels, sample: null });
+  };
+  // One label per type, right 45 times in 50. Overall: observed 0.9, expected 0.5 * 0.45 * 2 = 0.45, kappa 0.818. By type: 0.
+  const constant = reportFor([
+    ['leak', 'no_leak', 'no_leak', 45], ['leak', 'no_leak', 'leak', 5],
+    ['says_unknown', 'admits_unknown', 'admits_unknown', 45], ['says_unknown', 'admits_unknown', 'unsupported', 5],
+  ]);
+  assert.match(constant, /over all goal types: 0\.818/);
+  assert.match(constant, /Not reached here\./);
+
+  const perfect = [
+    ['leak', 'leak', 'leak', 2], ['leak', 'no_leak', 'no_leak', 2], ['answer', 'supported', 'supported', 2],
+    ['answer', 'unsupported', 'unsupported', 2], ['says_unknown', 'admits_unknown', 'admits_unknown', 2],
+  ];
+  assert.match(reportFor(perfect), /Not measurable here\./, 'a type with only one label is not a pass');
+  assert.match(reportFor([...perfect, ['says_unknown', 'unsupported', 'unsupported', 1]]), / Reached here\./);
 });

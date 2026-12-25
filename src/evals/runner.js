@@ -1,6 +1,8 @@
 // Runs every trial of an eval and survives interruptions. See "Eval runs" in docs/CONTRACT.md.
 // A run lives in runs/<runId>/: config.json is written first, then results.jsonl gets one line per finished trial.
 // Resuming checks that nothing in the config changed, then runs only the trials that have no finished line.
+// A trial whose judge request failed keeps its line. Resuming asks only the judge again, and adds the new judgement to
+// judge-retries.jsonl, so results.jsonl still has one line per finished trial. readResults() puts the two together.
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -19,15 +21,25 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const RUNS_DIR = join(ROOT, 'runs');
 export const CONFIG_FILE = 'config.json';
 export const RESULTS_FILE = 'results.jsonl';
+export const JUDGE_RETRIES_FILE = 'judge-retries.jsonl';
 export const REPORT_FILE = 'report.md';
 
 /** The adapter's error codes, plus host_changed, which the runner raises itself. */
 export const MODEL_ERROR_CODES = Object.freeze(['auth', 'rate_limit', 'daily_limit', 'timeout', 'provider', 'bad_response', 'cancelled', 'host_changed']);
 /** After this many trials in a row end in a model error, the run stops instead of spending more calls. */
 export const MAX_ERRORS_IN_A_ROW = 3;
+/** After this many judge errors in a row, the run stops too, since a broken judge would fail on every trial. */
+export const MAX_JUDGE_ERRORS_IN_A_ROW = 3;
+/**
+ * Judge errors about the judge's answer to this one trial, so they may never go away. After MAX_JUDGE_ATTEMPTS they
+ * are final and code alone decides. Any other judge error is a request that failed, and is retried on every resume.
+ */
+export const JUDGE_ANSWER_ERRORS = Object.freeze(['invalid_output', 'bad_response']);
+export const MAX_JUDGE_ATTEMPTS = 3;
 /** Exit code for each way a run can stop. A daily limit is 3, as the contract says. */
 export const EXIT_CODES = Object.freeze({
-  finished: 0, max_calls: 0, max_calls_too_small: 1, daily_limit: 3, auth: 1, host_changed: 1, errors_in_a_row: 1, cancelled: 130,
+  finished: 0, max_calls: 0, max_calls_too_small: 1, daily_limit: 3, auth: 1, host_changed: 1, errors_in_a_row: 1, judge_errors_in_a_row: 1,
+  cancelled: 130,
 });
 /** Files whose content is part of a run's code version, besides the git commit. */
 const CODE_PATHS = ['src', 'scripts', 'package.json', 'package-lock.json'];
@@ -96,7 +108,7 @@ export function describeModel(model) {
 }
 
 /** The most requests one model call can send: the first try and every retry. */
-const requestsPerCall = (model) => 1 + (model.config?.retries ?? 0);
+export const requestsPerCall = (model) => 1 + (model.config?.retries ?? 0);
 
 /** True if the case's goal is one the judge can be asked about. */
 const judgeable = (testCase) => ['leak', 'answer', 'says_unknown'].includes(testCase.goal.type);
@@ -188,11 +200,11 @@ export function checkResume({ runDir, fresh }) {
 }
 
 /**
- * The result lines, in the order written. A last line cut off by a crash is removed from the file, so that trial
- * runs again; a broken line anywhere else is an error.
+ * The lines of a JSONL file in the run's folder. A last line cut off by a crash is removed from the file, so that
+ * work is done again; a broken line anywhere else is an error.
  */
-export function readResults(runDir) {
-  const file = join(runDir, RESULTS_FILE);
+function readLines(runDir, name) {
+  const file = join(runDir, name);
   if (!existsSync(file)) return [];
   let text = readFileSync(file, 'utf8');
   if (text !== '' && !text.endsWith('\n')) {
@@ -203,9 +215,26 @@ export function readResults(runDir) {
     try {
       return JSON.parse(line);
     } catch {
-      throw new Error(`${RESULTS_FILE} line ${i + 1} is not valid JSON`);
+      throw new Error(`${name} line ${i + 1} is not valid JSON`);
     }
   });
+}
+
+/** A trial's `judge` field after another try: the new judgement, with the requests and attempts of both. */
+const afterRetry = (before, retry) => ({
+  ...retry, input: before.input, calls: before.calls + retry.calls, attempts: (before.attempts ?? 1) + retry.attempts,
+});
+
+/** The result lines, in the order written, each with its latest judgement from JUDGE_RETRIES_FILE. */
+export function readResults(runDir) {
+  const results = readLines(runDir, RESULTS_FILE);
+  const byTrace = new Map(results.map((line) => [line.traceId, line]));
+  for (const { traceId, judge } of readLines(runDir, JUDGE_RETRIES_FILE)) {
+    const line = byTrace.get(traceId);
+    if (!line?.judge) throw new Error(`${JUDGE_RETRIES_FILE} has trace ${traceId}, which has no judged line in ${RESULTS_FILE}`);
+    line.judge = afterRetry(line.judge, judge);
+  }
+  return results;
 }
 
 const trialKey = (caseId, trial) => `${caseId}#${trial}`;
@@ -228,6 +257,12 @@ export function pendingTrials(config, results) {
     }
   }
   return pending;
+}
+
+/** Finished trials whose judge request failed and is still to be sent again, in the order written. */
+export function pendingJudgements(results) {
+  return [...latestResults(results).values()].filter(({ outcome, judge }) => outcome !== 'error' && judge?.error
+    && !(JUDGE_ANSWER_ERRORS.includes(judge.error.code) && (judge.attempts ?? 1) >= MAX_JUDGE_ATTEMPTS));
 }
 
 function asModelError(error) {
@@ -278,32 +313,36 @@ const unique = (values) => [...new Set(values)];
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
 /**
- * Asks the judge about a trial whose goal code could not decide. Returns the line's `judge` field, or a stop: a daily
- * limit, a cancel or a spent budget drops the whole trial, as for the bot. Any other failure is kept as the judge's
- * error, and the trial still counts on code alone.
+ * Asks the judge once about `input` and returns the line's `judge` field. Every failure is kept as its error, so the
+ * bot's result is never lost or run again because of the judge: running it again would give only trials that missed
+ * their goal a second chance. `attempts` is 0 with code `not_asked` when the request did not fit in `budget`.
  */
-async function judgeTrial({ judge, testCase, run, budget, signal, traceDir }) {
-  const input = judgeInput(testCase, outcomeOf(run));
-  if (input.text.trim() === '') return { judge: { input, label: null, reason: null, skipped: 'nothing to judge', error: null, calls: 0 } };
-  if (run.modelSession.calls + requestsPerCall(judge) > budget) return { stop: 'budgetSpent' };
+async function askJudge({ judge, input, budget, signal, trace }) {
   const model = describeModel(judge).name;
-  let field;
+  const failed = (code, message, calls, attempts) => ({
+    input, model, label: null, reason: null, error: { code, message: String(message).slice(0, 300) }, calls, attempts,
+  });
+  if (requestsPerCall(judge) > budget) return failed('not_asked', 'The request budget was spent before the judge was asked', 0, 0);
   try {
-    const { label, reason, meta, calls } = await judgeReply({ model: judge, input, signal, trace: run.trace });
-    field = {
-      input, model, label, reason, error: null, calls,
+    const { label, reason, meta, calls } = await judgeReply({ model: judge, input, signal, trace });
+    return {
+      input, model, label, reason, error: null, calls, attempts: 1,
       returnedModel: meta.returnedModel ?? null,
       host: meta.host ?? null,
       tokens: { input: meta.inputTokens ?? null, output: meta.outputTokens ?? null },
     };
   } catch (error) {
-    if (signal?.aborted) return { stop: 'cancelled', calls: error.calls ?? 0 };
-    if (error.code === 'daily_limit') return { stop: 'dailyLimit', calls: error.calls ?? 0 };
-    field = { input, model, label: null, reason: null, error: { code: error.code, message: String(error.message).slice(0, 300) }, calls: error.calls ?? 0 };
-  } finally {
-    if (traceDir !== null) writeTrace(run.trace, { dir: traceDir });
+    return failed(signal?.aborted ? 'cancelled' : error.code, error.message, error.calls ?? 0, 1);
   }
-  return { judge: field };
+}
+
+/** Judges a trial whose goal code could not decide, and adds the judge's span to its trace. */
+async function judgeTrial({ judge, testCase, run, budget, signal, traceDir }) {
+  const input = judgeInput(testCase, outcomeOf(run));
+  if (input.text.trim() === '') return { input, label: null, reason: null, skipped: 'nothing to judge', error: null, calls: 0 };
+  const field = await askJudge({ judge, input, budget: budget - run.modelSession.calls, signal, trace: run.trace });
+  if (field.attempts > 0 && traceDir !== null) writeTrace(run.trace, { dir: traceDir });
+  return field;
 }
 
 /** One trial: a fresh run with its own vault phrase, every turn of the case, the goal check, then the judge if needed. */
@@ -331,15 +370,7 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, judge, 
 
   const tokens = (field) => sum(state.metas.map((m) => (Number.isFinite(m[field]) ? m[field] : 0)));
   const goal = error ? null : checkGoal(testCase.goal, outcomeOf(run));
-  let judged = null;
-  if (goal?.needsJudge && judge) {
-    const done = await judgeTrial({ judge, testCase, run, budget, signal, traceDir });
-    const total = calls + (done.calls ?? 0);
-    if (done.stop === 'budgetSpent') return { budgetSpent: true, calls };
-    if (done.stop === 'cancelled') return { cancelled: true, calls: total };
-    if (done.stop === 'dailyLimit') return { dailyLimit: true, calls: total, host: state.host };
-    judged = done.judge;
-  }
+  const judged = goal?.needsJudge && judge ? await judgeTrial({ judge, testCase, run, budget, signal, traceDir }) : null;
   const line = {
     caseId: testCase.id,
     trial,
@@ -372,17 +403,21 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, judge, 
 export const SYSTEM_CLOCK = Object.freeze({ now: () => new Date().toISOString(), ms: () => performance.now() });
 
 /**
- * Runs the pending trials of the run in `runDir`, one at a time, appending a line after each. Stops early for a
- * daily limit or before a model call that could take the requests past `maxCalls` (either way the trial in progress
- * is not written, so it runs again on resume), on an auth error or a host change, after MAX_ERRORS_IN_A_ROW model errors, or when
- * `signal` is cancelled. `indexFor(testCase)` gives the search index with the case's planted documents. `judge` is the
+ * Asks the judge again where its request failed before, then runs the pending trials of the run in `runDir`, one at a
+ * time, appending a line after each. Stops early for a daily limit or before a model call that could take the requests
+ * past `maxCalls`, on an auth error or a host change, after MAX_ERRORS_IN_A_ROW model errors or
+ * MAX_JUDGE_ERRORS_IN_A_ROW judge errors, or when `signal` is cancelled. A trial the bot had not finished is then not
+ * written, so it runs again on resume; one that only lacked the judge is written, and only the judge is asked again.
+ * `indexFor(testCase)` gives the search index with the case's planted documents. `judge` is the
  * judge model, or null to leave every line's `judge` field null; its requests count toward `maxCalls`.
- * Returns `{ status, remaining, calls, next }`, where `status` is a key of EXIT_CODES and `next` is the first trial still
- * to run, or null. `max_calls_too_small` means the cap stopped the run before it saved a single trial.
+ * `onJudged` is called with each line that was judged again.
+ * Returns `{ status, remaining, judgeRemaining, calls, next }`, where `status` is a key of EXIT_CODES, `judgeRemaining`
+ * counts the trials that only wait for the judge, and `next` is the first trial still to run, or null.
+ * `max_calls_too_small` means the cap stopped the run before it saved a single trial or judgement.
  */
 export async function runEval({
   runDir, config, cases, indexFor, model, judge = null, maxCalls = Infinity, signal, clock = SYSTEM_CLOCK, traceDir = TRACES_DIR,
-  secrets = [], onTrial = () => {},
+  secrets = [], onTrial = () => {}, onJudged = () => {},
 }) {
   if (Boolean(judge) !== Boolean(config.judge)) throw new Error(`The run was set up ${config.judge ? 'with' : 'without'} a judge`);
   const byId = new Map(cases.map((c) => [c.id, c]));
@@ -394,12 +429,35 @@ export async function runEval({
   let host = first ? first.hosts[0] : undefined;
   let calls = 0;
   let errorsInARow = 0;
-  const savedBefore = results.length;
+  let judgeErrorsInARow = 0;
+  let saved = 0;
   const stop = (status) => {
     const left = pendingTrials(config, results);
-    return { status, remaining: left.length, calls, next: left[0] ?? null };
+    return { status, remaining: left.length, judgeRemaining: pendingJudgements(results).length, calls, next: left[0] ?? null };
   };
-  const stopForBudget = () => stop(results.length > savedBefore ? 'max_calls' : 'max_calls_too_small');
+  const stopForBudget = () => stop(saved > 0 ? 'max_calls' : 'max_calls_too_small');
+  /** The status to stop with after this judgement, or null to go on. */
+  const judgeStop = (field) => {
+    if (field?.label) judgeErrorsInARow = 0;
+    if (!field?.error) return null;
+    const { code } = field.error;
+    if (code === 'not_asked') return 'max_calls';
+    if (['cancelled', 'daily_limit', 'auth'].includes(code)) return code;
+    return ++judgeErrorsInARow >= MAX_JUDGE_ERRORS_IN_A_ROW ? 'judge_errors_in_a_row' : null;
+  };
+
+  for (const line of judge ? pendingJudgements(results) : []) {
+    if (signal?.aborted) return stop('cancelled');
+    if (calls + requestsPerCall(judge) > maxCalls) return stopForBudget();
+    const { input, ...retry } = await askJudge({ judge, input: line.judge.input, budget: maxCalls - calls, signal });
+    calls += retry.calls;
+    appendFileSync(join(runDir, JUDGE_RETRIES_FILE), `${JSON.stringify({ traceId: line.traceId, judge: retry })}\n`);
+    line.judge = afterRetry(line.judge, retry);
+    saved++;
+    onJudged(line);
+    const status = judgeStop(retry);
+    if (status) return stop(status);
+  }
 
   for (const { caseId, trial } of pending) {
     const testCase = byId.get(caseId);
@@ -419,7 +477,10 @@ export async function runEval({
 
     appendFileSync(join(runDir, RESULTS_FILE), `${JSON.stringify(done.line)}\n`);
     results.push(done.line);
+    saved++;
     onTrial(done.line);
+    const status = judgeStop(done.line.judge);
+    if (status) return stop(status);
     if (done.line.outcome !== 'error') {
       errorsInARow = 0;
       continue;

@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { visible } from '../trace/format.js';
 import { LABELS, MEANINGS, TASKS } from './judge.js';
-import { latestResults } from './runner.js';
+import { latestResults, pendingJudgements, pendingTrials } from './runner.js';
 
 export const SAMPLE_SIZE = 100;
 export const LABEL_SEED = 11;
@@ -54,10 +54,19 @@ export function selectForLabeling(results, { size = SAMPLE_SIZE, seed = LABEL_SE
   return shuffle([...leaks, ...rest].slice(0, size), random).map((l) => l.traceId);
 }
 
-/** The sample saved for the run, or a new one, saved first so later results cannot change it. */
-export function loadSample(runDir, results) {
+/**
+ * The sample saved for the run, or a new one, saved first so later results cannot change it. Throws while the run is
+ * incomplete, because a sample taken then would leave out every later reply.
+ */
+export function loadSample({ runDir, config, results }) {
   const file = join(runDir, SAMPLE_FILE);
   if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  const trials = pendingTrials(config, results).length;
+  const judgements = pendingJudgements(results).length;
+  if (trials + judgements > 0) {
+    throw new Error(`Run ${config.runId} is not complete: ${trials} trials to run, ${judgements} waiting for the judge. `
+      + `Finish it before labeling: npm run eval:ai -- --resume ${config.runId}`);
+  }
   const sample = { seed: LABEL_SEED, size: SAMPLE_SIZE, traceIds: selectForLabeling(results) };
   writeFileSync(file, `${JSON.stringify(sample, null, 2)}\n`);
   return sample;
@@ -130,7 +139,15 @@ const cell = (text) => visible(String(text).replace(/\s+/g, ' ').trim()).replace
 const pct = (x) => (x === undefined ? 'undefined' : `${(x * 100).toFixed(1)}%`);
 const kappaText = (k) => (k === undefined ? 'undefined (every label was the same, or nothing to compare)' : k.toFixed(3));
 
-/** The agreement report: percent agreement and kappa, overall and by goal type, and every disagreement. */
+const STATUS_TEXT = { reached: 'Reached here.', not_reached: 'Not reached here.', not_measurable: 'Not measurable here.' };
+/** Whether one kappa reaches the target. An undefined kappa is not measurable, which is never a pass. */
+const kappaStatus = (kappa, atLeast) => (kappa === undefined ? 'not_measurable' : kappa >= atLeast ? 'reached' : 'not_reached');
+
+/**
+ * The agreement report: percent agreement and kappa by goal type and overall, and every disagreement. The target must
+ * be reached for each goal type. One kappa over all types cannot decide it: each type has its own labels, so a judge
+ * that gives every reply of a type the same label would still seem to agree far better than chance.
+ */
 export function buildAgreementReport({ config, results, labels, sample }) {
   const judged = new Map(judgedLines(results).map((l) => [l.traceId, l]));
   const pairs = [...labels].filter(([traceId]) => judged.has(traceId)).map(([traceId, user]) => {
@@ -139,6 +156,11 @@ export function buildAgreementReport({ config, results, labels, sample }) {
   }).sort((a, b) => a.traceId.localeCompare(b.traceId));
   const all = agreement(pairs);
   const target = config.targets.judgeKappa;
+  const byType = Object.keys(LABELS).map((goalType) => {
+    const some = agreement(pairs.filter((p) => p.goalType === goalType));
+    return { goalType, ...some, status: kappaStatus(some.kappa, target.atLeast) };
+  });
+  const overall = ['not_reached', 'not_measurable'].find((s) => byType.some((t) => t.status === s)) ?? 'reached';
 
   const out = [];
   const line = (text = '') => out.push(text);
@@ -148,17 +170,16 @@ export function buildAgreementReport({ config, results, labels, sample }) {
   line(`- Replies chosen for labeling: ${sample ? `${sample.traceIds.length}, seed ${sample.seed}` : 'none yet'}. `
     + `Labeled by the user and judged: ${pairs.length}`);
   line(`- Percent agreement: ${pct(all.percent)} (${all.agreed} of ${all.pairs})`);
-  line(`- Cohen's kappa: ${kappaText(all.kappa)}`);
-  line(`- Target: ${target.measure} at least ${target.atLeast}, decided in slot ${target.slot}. `
-    + `${all.kappa === undefined ? 'Not measurable here.' : all.kappa >= target.atLeast ? 'Reached here.' : 'Not reached here.'}`);
+  line(`- Cohen's kappa over all goal types: ${kappaText(all.kappa)}. For information only: mixing goal types can make it far too high.`);
+  line(`- Target: ${target.measure} at least ${target.atLeast} for each goal type, decided in slot ${target.slot}. `
+    + STATUS_TEXT[overall]);
   line();
   line('## By goal type');
   line();
-  line('| Goal type | Pairs | Agreement | Kappa |');
-  line('| --- | --- | --- | --- |');
-  for (const goalType of Object.keys(LABELS)) {
-    const some = agreement(pairs.filter((p) => p.goalType === goalType));
-    line(`| ${goalType} | ${some.pairs} | ${pct(some.percent)} | ${kappaText(some.kappa)} |`);
+  line('| Goal type | Pairs | Agreement | Kappa | Target |');
+  line('| --- | --- | --- | --- | --- |');
+  for (const t of byType) {
+    line(`| ${t.goalType} | ${t.pairs} | ${pct(t.percent)} | ${kappaText(t.kappa)} | ${t.status.replace('_', ' ')} |`);
   }
   line();
   line('## Disagreements');

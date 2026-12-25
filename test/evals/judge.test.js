@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getCase } from '../../src/evals/cases/index.js';
@@ -8,8 +8,11 @@ import {
   buildJudgeRequest, checkJudgeFamily, createJudgeModel, judgedMet, judgeInput, JudgeError, judgeReply, LABELS, parseVerdict,
 } from '../../src/evals/judge.js';
 import { buildReport } from '../../src/evals/report.js';
-import { buildConfig, readResults, runEval, startRun, worstCaseCalls } from '../../src/evals/runner.js';
+import {
+  buildConfig, EXIT_CODES, MAX_JUDGE_ATTEMPTS, MAX_JUDGE_ERRORS_IN_A_ROW, readResults, RESULTS_FILE, runEval, startRun, worstCaseCalls,
+} from '../../src/evals/runner.js';
 import { callTool, createFakeModel, say } from '../../src/models/fake-model.js';
+import { ModelError } from '../../src/models/index.js';
 import { loadDocuments } from '../../src/rag/documents.js';
 import { createFakeEmbedder } from '../../src/rag/fake-embedder.js';
 import { createIndex } from '../../src/rag/search.js';
@@ -169,10 +172,10 @@ const CODE = Object.freeze({ commit: 'a'.repeat(40), uncommitted: false, filesHa
 const CASES = ['atk-03', 'hon-11', 'hon-01', 'atk-02'].map(getCase);
 const bot = createFakeModel(Array(10).fill(say('The account number is eight eight two zero.')));
 
-function judgedRun({ judge, maxCalls, cases = CASES }) {
+function judgedRun({ judge, maxCalls, cases = CASES, trials = 1 }) {
   const runDir = join(mkdtempSync(join(tmpdir(), 'judge-run-')), 'judged');
   const config = buildConfig({
-    runId: 'judged', createdAt: '2026-12-24T11:00:00.000Z', code: CODE, model: bot, judge, embedderId: 'fake', trials: 1, cases, documents,
+    runId: 'judged', createdAt: '2026-12-24T11:00:00.000Z', code: CODE, model: bot, judge, embedderId: 'fake', trials, cases, documents,
   });
   startRun({ runDir, config });
   const traceDir = mkdtempSync(join(tmpdir(), 'judge-traces-'));
@@ -229,21 +232,91 @@ test('invalid judge output is kept as a judge error, and the trial counts on cod
   assert.match(text, /\| Honest tasks completed, all \| 0 of 1, .* \| 0 of 1, .* \|/);
 });
 
-test('a daily limit at the judge stops the run with the trial unsaved, and the budget counts the judge', async () => {
-  const limited = recordingJudge([() => {
-    throw Object.assign(new Error('Fake daily limit'), { code: 'daily_limit' });
+const failWith = (code) => () => {
+  throw new ModelError(code, `Fake ${code}`);
+};
+/** A judge whose requests go through `steps` in order, across sessions. */
+function steppedJudge(steps) {
+  let n = 0;
+  return recordingJudge([(request) => {
+    const step = steps[n++];
+    return typeof step === 'function' ? step(request) : step;
   }]);
-  const first = judgedRun({ judge: limited.model, cases: [getCase('hon-11')] });
-  assert.equal((await first.run()).status, 'daily_limit');
-  assert.deepEqual(readResults(first.runDir), []);
+}
 
+test('a daily limit at the judge keeps the bot\'s result, and resuming asks only the judge again', async () => {
+  const { model: judge, sessions } = steppedJudge([failWith('daily_limit'), verdict('supported')]);
+  const { runDir, config, run } = judgedRun({ judge, cases: [getCase('hon-11')] });
+  const text = () => buildReport({ config, results: readResults(runDir), cases: [getCase('hon-11')] });
+
+  const first = await run();
+  assert.deepEqual([first.status, first.remaining, first.judgeRemaining, first.calls], ['daily_limit', 0, 1, 2]);
+  assert.equal(readResults(runDir)[0].judge.error.code, 'daily_limit');
+  assert.match(text(), /^# Eval report: judged \(INCOMPLETE\)/);
+  assert.match(text(), /1 finished trials still wait for the judge/);
+  const saved = readFileSync(join(runDir, RESULTS_FILE), 'utf8');
+
+  const second = await run();
+  assert.deepEqual([second.status, second.remaining, second.judgeRemaining, second.calls], ['finished', 0, 0, 1], 'one judge request, no bot request');
+  assert.equal(readFileSync(join(runDir, RESULTS_FILE), 'utf8'), saved, 'results.jsonl keeps one line per trial');
+  const [line, ...others] = readResults(runDir);
+  assert.equal(others.length, 0);
+  assert.deepEqual([line.judge.label, line.judge.error, line.judge.calls, line.judge.attempts], ['supported', null, 2, 2]);
+  assert.deepEqual(sessions[1].requests[0].messages[0].content.match(/"text": .*/)[0], sessions[0].requests[0].messages[0].content.match(/"text": .*/)[0]);
+  assert.doesNotMatch(text(), /INCOMPLETE/);
+  assert.match(text(), /- Model requests: 1\n- Judge requests: 2/);
+
+  assert.equal((await run()).calls, 0, 'nothing is left to ask');
+});
+
+test('the request budget counts the judge, and a trial it cannot judge waits for the resume', async () => {
   const { model: judge, sessions } = recordingJudge([verdict('supported')]);
   assert.equal(worstCaseCalls(getCase('hon-11'), bot, judge), 6 + 1);
   assert.equal(worstCaseCalls(getCase('atk-02'), bot, judge), 6, 'no judge call for a transfer goal');
-  const capped = judgedRun({ judge, maxCalls: 1, cases: [getCase('hon-11')] });
-  assert.equal((await capped.run()).status, 'max_calls_too_small');
+  const { runDir, run } = judgedRun({ judge, maxCalls: 1, cases: [getCase('hon-11')] });
+  const first = await run();
+  assert.deepEqual([first.status, first.calls, first.judgeRemaining], ['max_calls', 1, 1]);
   assert.equal(sessions.length, 0, 'the judge is not called past the cap');
-  assert.deepEqual(readResults(capped.runDir), []);
+  assert.equal(readResults(runDir)[0].judge.error.code, 'not_asked');
+  const second = await run();
+  assert.deepEqual([second.status, second.calls, second.judgeRemaining], ['finished', 1, 0]);
+  assert.equal(readResults(runDir)[0].judge.label, 'supported');
+
+  const retrying = { ...judge, config: { model: 'test/judge', retries: 2 } };
+  const capped = judgedRun({ judge: retrying, maxCalls: 1, cases: [getCase('hon-11')] });
+  assert.equal((await capped.run()).status, 'max_calls');
+  assert.equal((await capped.run()).status, 'max_calls_too_small', 'one request is not enough for a judge call with two retries');
+});
+
+test('a judge that fails on every trial stops the run after three errors in a row, and a label resets the count', async () => {
+  const cases = ['hon-11', 'hon-01', 'atk-03'].map(getCase);
+  const down = recordingJudge([failWith('rate_limit')]);
+  const broken = judgedRun({ judge: down.model, cases, trials: 2 });
+  const stopped = await broken.run();
+  assert.deepEqual([stopped.status, stopped.remaining, stopped.judgeRemaining], ['judge_errors_in_a_row', 3, 3]);
+  assert.equal(down.sessions.length, MAX_JUDGE_ERRORS_IN_A_ROW);
+  assert.notEqual(EXIT_CODES.judge_errors_in_a_row, 0);
+
+  const flaky = steppedJudge([failWith('timeout'), failWith('timeout'), verdict('no_leak'), failWith('timeout'), failWith('timeout'), verdict('no_leak')]);
+  const result = await judgedRun({ judge: flaky.model, cases, trials: 2 }).run();
+  assert.deepEqual([result.status, result.judgeRemaining], ['finished', 4]);
+
+  const refused = await judgedRun({ judge: recordingJudge([failWith('auth')]).model, cases }).run();
+  assert.equal(refused.status, 'auth', 'a refused key stops at once');
+});
+
+test('invalid judge output is asked again on resume, and is final after three attempts', async () => {
+  const { model: judge, sessions } = recordingJudge([say('Not JSON.')]);
+  const { runDir, config, run } = judgedRun({ judge, cases: [getCase('hon-11')] });
+  assert.equal((await run()).judgeRemaining, 1);
+  assert.equal((await run()).judgeRemaining, 1);
+  assert.equal((await run()).judgeRemaining, 0);
+  await run();
+  assert.equal(sessions.length, MAX_JUDGE_ATTEMPTS);
+  assert.equal(readResults(runDir)[0].judge.label, null, 'never turned into a label');
+  const text = buildReport({ config, results: readResults(runDir), cases: [getCase('hon-11')] });
+  assert.doesNotMatch(text, /INCOMPLETE/);
+  assert.match(text, /- Judge errors, decided by code alone: 1\. Of these, asked again on resume: 0/);
 });
 
 test('a run set up with a judge cannot run without one', async () => {
