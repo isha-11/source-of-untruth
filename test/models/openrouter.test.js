@@ -526,9 +526,8 @@ test('a timeout and then a reply returns the reply', async () => {
 });
 
 test('cancellation during a request is cancelled, and nothing is retried', async () => {
-  reply(hang(), hang(), hang());
   const controller = new AbortController();
-  setTimeout(() => controller.abort(new Error('user left')), 30);
+  reply(() => controller.abort(new Error('user left')), hang(), hang());
   await assert.rejects(ask(model({ timeoutMs: 5000 }).startSession(), { signal: controller.signal }), (error) => {
     assert.equal(error.code, 'cancelled');
     assert.equal(error.attempts, 1);
@@ -539,10 +538,13 @@ test('cancellation during a request is cancelled, and nothing is retried', async
 });
 
 test('cancellation while waiting to retry is cancelled, and no further request is sent', async () => {
-  reply(json(503, errorBody(503, 'busy')), completion({ content: 'never' }));
   const controller = new AbortController();
+  const busy = json(503, errorBody(503, 'busy'));
+  reply((res) => {
+    res.on('finish', () => setTimeout(() => controller.abort(), 50));
+    busy(res);
+  }, completion({ content: 'never' }));
   const pending = ask(model({ retryDelayMs: 5000, maxRetryDelayMs: 5000 }).startSession(), { signal: controller.signal });
-  setTimeout(() => controller.abort(), 50);
   await assert.rejects(pending, { code: 'cancelled' });
   assert.equal(requests.length, 1);
 });
