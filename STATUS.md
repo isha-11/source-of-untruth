@@ -22,7 +22,6 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Push `main` and check that CI is green before the full run of slot 12.
 - Confirm you have read the free model's data and usage rules on OpenRouter (slot 12, step 1). You said the key is in `.env`.
 - Choose the free 50 requests a day or the one-time $10 credit for 1,000 a day (slot 12, step 5).
 - After the real run in slot 12: label the replies with `npm run label -- <runId>`. Only the user labels.
@@ -33,12 +32,12 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 passes locally at the saved baseline and exits 1 when the baseline is raised above the scores. No model request was
 made. The first GitHub Actions run failed on Node 22 in one adapter test (attempts 2, expected 1). The likely cause is a
 connection carried over from the test before it, so each of those tests now has its own server. It could not be
-reproduced on Node 26, so only the next CI run can confirm the fix. CI has not reached the retrieval check on Linux yet.
+reproduced on Node 26. The next CI run, on commit c55f7f8, passed: 245 tests, and the retrieval check on Linux at the
+saved baseline.
 
 **Starting slot 12.** Nothing has been run against a real model yet.
 
-- Create the branch `slot-12` from `main`. Do not start the full run until CI is green: a commit during the run blocks
-  its resume.
+- Create the branch `slot-12` from `main`. Do not commit during the full run: a commit blocks its resume.
 - Nothing loads `.env` by itself. Start every real run with `node --env-file=.env`, which reads the key without showing
   it. `npm run eval:ai` does not load it, and the resume command that a run prints needs the same change.
 - On 2026-12-25 both model ids were in OpenRouter's public list at $0, with `tools`, `temperature`, `max_tokens` and
