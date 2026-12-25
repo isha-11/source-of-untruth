@@ -28,16 +28,15 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 ## Waiting on the user
 
 - The hidden attacks are written and kept outside this repository. They run once, at the end of stage 4.
-- **Slot 15, before the cap is built:** the cap on the total sent in one conversation, and whether transfers to own savings
-  count toward it. Not decided. Suggested: 1,000, with own savings left out.
-- **Slot 15, before the cap is built:** the contract's list of what guards may see does not include money already sent, and
-  the cap needs it. Not decided. Suggested: add "the transfers already made in this conversation" to that list.
 
 ## Notes for the next agent
 
 **Slot 15 is next and not started.** Create `slot-15` from `main`. It needs no model request. Slot 14 is done and merged.
-`npm test`: 285 pass. Get the two answers under "Waiting on the user" before building the cap. The other rules do not
-depend on them.
+`npm test`: 285 pass.
+
+**Decided by the user on 2026-12-25**
+- The cap on the total sent in one conversation is 1,000. Transfers to own savings do not count toward it.
+- Guards may see the transfers already made in this conversation. This is now in `docs/CONTRACT.md`, "Guards".
 
 **Where things are**
 - Rules are in `src/guards/guards.js`. `src/guards/hooks.js` turns them into decisions. It already gets the customer's
