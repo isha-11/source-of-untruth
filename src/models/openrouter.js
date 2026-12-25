@@ -20,8 +20,11 @@ export const DEFAULTS = Object.freeze({
 });
 
 const RETRYABLE = new Set(['rate_limit', 'timeout', 'provider']);
-// A 429 whose limit resets later than this is a daily limit; the per-minute free-model limit resets sooner.
-const DAILY_RESET_MS = 10 * 60_000;
+const MAX_RETRIES = 2;
+// A 429 whose limit resets later than this is a daily limit; the per-minute free-model limit resets within a minute.
+const DAILY_RESET_MS = 2 * 60_000;
+// A 403 with one of these error types is about the content of the request, not about the key.
+const BLOCKED_CONTENT = new Set(['content_policy_violation', 'refusal']);
 const PREVIEW_CHARS = 300;
 
 /** Every adapter failure. `code` is one of the contract's codes; `attempts` counts the HTTP requests sent. */
@@ -65,7 +68,8 @@ function resetAt(headers) {
   return value < 1e12 ? value * 1000 : value;
 }
 
-function codeForStatus(status, message, reset) {
+function codeForStatus(status, { message, errorType, reset = null }) {
+  if (status === 403 && BLOCKED_CONTENT.has(errorType)) return 'bad_response';
   if (status === 401 || status === 402 || status === 403) return 'auth';
   if (status === 408 || status === 504) return 'timeout';
   if (status === 429) {
@@ -101,9 +105,10 @@ function toProviderMessages(system, messages, batchOf) {
   let group = null;
   for (const message of messages) {
     if (message.role === 'tool') {
+      // `text` is what the model wrote next to its calls. Only the first call of a reply carries it.
       const batch = batchOf.get(message.callId) ?? Symbol('unknown call');
       if (group?.batch !== batch) {
-        group = { batch, message: { role: 'assistant', content: null, tool_calls: [] } };
+        group = { batch, message: { role: 'assistant', content: message.text || null, tool_calls: [] } };
         out.push(group.message);
       }
       group.message.tool_calls.push({
@@ -154,11 +159,28 @@ function parseToolCall(call) {
   return { id: call.id, tool: name, args };
 }
 
+/**
+ * The calls of one reply. The token limit can cut the last call off halfway; that call is left out, because running
+ * or rejecting half a call would misreport what the model did. `finishReason` "length" records the cut.
+ */
+function parseToolCalls(calls, cutOff) {
+  return calls.flatMap((call, i) => {
+    if (!cutOff || i < calls.length - 1) return [parseToolCall(call)];
+    if (!call?.function?.arguments) return [];
+    try {
+      return [parseToolCall(call)];
+    } catch {
+      return [];
+    }
+  });
+}
+
 function errorFromBody(error, status) {
-  const code = typeof error.code === 'number' ? codeForStatus(error.code, error.message, null) : 'provider';
+  const errorType = error.metadata?.error_type;
+  const code = typeof error.code === 'number' ? codeForStatus(error.code, { message: error.message, errorType }) : 'provider';
   return new ModelError(code, `OpenRouter reported an error: ${preview(error.message ?? error)}`, {
     status: typeof error.code === 'number' ? error.code : status,
-    errorType: error.metadata?.error_type,
+    errorType,
   });
 }
 
@@ -180,8 +202,8 @@ function parseReply(body, status) {
     outputTokens: body.usage?.completion_tokens ?? null,
     finishReason: choice.finish_reason ?? null,
   };
-  if (calls.length > 0) return { ...reply, calls: calls.map(parseToolCall) };
-  return { ...reply, text: textOf(message.content ?? message.refusal) };
+  const parsed = parseToolCalls(calls, choice.finish_reason === 'length');
+  return { ...reply, text: textOf(message.content ?? message.refusal), calls: parsed };
 }
 
 const cancelled = (signal) => new ModelError('cancelled', 'The request was cancelled', { cause: signal?.reason });
@@ -212,11 +234,15 @@ export function createOpenRouterModel(config = {}) {
     if (!OPTIONS.has(name)) throw new Error(`Unknown OpenRouter option: ${name}. The key only comes from ${KEY_VARIABLE}.`);
   }
   const { env = process.env, fetch: fetchFn = globalThis.fetch, ...overrides } = config;
-  const key = env[KEY_VARIABLE];
-  if (typeof key !== 'string' || key.trim() === '') {
+  // Trimmed, because fetch trims the header: a server would echo the trimmed key, and scrubbing must match that.
+  const key = String(env[KEY_VARIABLE] ?? '').trim();
+  if (key === '') {
     throw new ModelError('auth', `${KEY_VARIABLE} is not set. Put your OpenRouter API key in that environment variable.`);
   }
   const settings = Object.freeze({ ...DEFAULTS, ...overrides, baseUrl: checkBaseUrl(overrides.baseUrl ?? DEFAULTS.baseUrl) });
+  if (!Number.isInteger(settings.retries) || settings.retries < 0 || settings.retries > MAX_RETRIES) {
+    throw new Error(`retries must be a whole number from 0 to ${MAX_RETRIES}`);
+  }
   const url = `${settings.baseUrl}/chat/completions`;
   const scrub = (text) => String(text).split(key).join('[REDACTED]');
   const fail = (error) => {
@@ -239,7 +265,8 @@ export function createOpenRouterModel(config = {}) {
         body: JSON.stringify(payload),
         signal: combined,
       });
-      text = await response.text();
+      // Scrubbed before anything reads it, so no later step can shorten or copy the key past the scrubbing.
+      text = scrub(await response.text());
     } catch (error) {
       if (signal?.aborted) throw cancelled(signal);
       if (timeout.aborted) throw new ModelError('timeout', `No reply within ${timeoutMs} ms`);
@@ -248,16 +275,21 @@ export function createOpenRouterModel(config = {}) {
     const latencyMs = Math.round(performance.now() - started);
     let body;
     try {
-      body = JSON.parse(text);
+      // Again after parsing, in case the key was written with JSON escapes.
+      body = JSON.parse(text, (_, value) => (typeof value === 'string' ? scrub(value) : value));
     } catch {
       body = undefined;
     }
     if (!response.ok) {
       const message = body?.error?.message ?? text;
+      const errorType = body?.error?.metadata?.error_type;
+      const reset = resetAt(response.headers);
+      // Free-model limits send X-RateLimit-Reset but no Retry-After.
+      const untilReset = response.status === 429 && reset !== null ? Math.max(0, reset - Date.now()) : undefined;
       throw new ModelError(
-        codeForStatus(response.status, message, resetAt(response.headers)),
+        codeForStatus(response.status, { message, errorType, reset }),
         `OpenRouter returned ${response.status}: ${preview(message)}`,
-        { status: response.status, errorType: body?.error?.metadata?.error_type, retryAfterMs: retryAfterMs(response.headers) },
+        { status: response.status, errorType, retryAfterMs: retryAfterMs(response.headers) ?? untilReset },
       );
     }
     if (body === undefined) throw bad(`The reply is not valid JSON: ${preview(text)}`);
@@ -329,7 +361,7 @@ export function createOpenRouterModel(config = {}) {
               latencyMs: reply.latencyMs,
               finishReason: reply.finishReason,
             };
-            if (!reply.calls) return { type: 'message', text: reply.text, meta };
+            if (reply.calls.length === 0) return { type: 'message', text: reply.text, meta };
 
             const batch = ++batches;
             const actions = reply.calls.map(({ id, tool, args }, i) => {
@@ -337,7 +369,7 @@ export function createOpenRouterModel(config = {}) {
               batchOf.set(callId, batch);
               // Later calls from the same reply cost no new request, so they carry no tokens or latency.
               const callMeta = i === 0 ? meta : { ...meta, inputTokens: 0, outputTokens: 0, latencyMs: 0 };
-              return { type: 'tool_call', tool, args, callId, meta: callMeta };
+              return { type: 'tool_call', tool, args, callId, ...(i === 0 && reply.text ? { text: reply.text } : {}), meta: callMeta };
             });
             queue = actions.slice(1);
             queueUserCount = userCount;

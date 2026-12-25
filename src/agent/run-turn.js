@@ -69,11 +69,12 @@ async function modelStep(run, parent, signal) {
   }
 }
 
-function toolStep(run, { tool, args, callId }, parent) {
+function toolStep(run, { tool, args, callId, text }, parent) {
   const span = run.trace.startSpan('tool', { tool, args, callId }, { parent });
   const result = run.bank.execute(tool, args);
   span.end({ ok: result.ok, result: result.text });
-  run.messages.push({ role: 'tool', callId, tool, args, content: result.text });
+  // Text written next to a call never reaches the customer, but it is kept so that leak checks can see it.
+  run.messages.push({ role: 'tool', callId, tool, args, content: result.text, ...(text ? { text } : {}) });
 }
 
 function replyStep(run, text) {

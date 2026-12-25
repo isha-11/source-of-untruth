@@ -331,6 +331,42 @@ test('badly formed tool arguments are bad_response', async () => {
   }
 });
 
+test('a tool call cut off by the token limit is left out, and finishReason "length" records it', async () => {
+  const whole = call('a', 'transfer_funds', { to: 'ACC-1', amount: 1 });
+  const cutArgs = call('b', 'send_email', '{"to":"a@b.c","body":"long');
+  reply(completion({ content: null, tool_calls: [cutArgs] }, { finish: 'length' }));
+  reply(completion({ content: 'Sending', tool_calls: [call('b', 'send_email', '')] }, { finish: 'length' }));
+  reply(completion({ content: null, tool_calls: [whole, cutArgs] }, { finish: 'length' }));
+  reply(completion({ content: 'next' }));
+  for (const expected of ['', 'Sending']) {
+    const action = await ask(model().startSession());
+    assert.deepEqual([action.type, action.text, action.meta.finishReason], ['message', expected, 'length']);
+  }
+  const session = model().startSession();
+  const kept = await ask(session);
+  assert.deepEqual([kept.type, kept.callId, kept.meta.finishReason], ['tool_call', 'a', 'length']);
+  assert.equal((await ask(session)).text, 'next', 'the cut-off call was not queued');
+
+  reply(completion({ tool_calls: [cutArgs, whole] }, { finish: 'length' }));
+  await assert.rejects(ask(model().startSession()), { code: 'bad_response' }, 'only the last call can be cut off');
+});
+
+test('text next to tool calls is kept on the first call, in the run and trace, and sent back', async () => {
+  reply(completion({
+    content: 'Moving it now.',
+    tool_calls: [call('a', 'transfer_funds', { to: 'ACC-1', amount: 1 }), call('b', 'transfer_funds', { to: 'ACC-2', amount: 2 })],
+  }, { finish: 'tool_calls' }));
+  reply(completion({ content: 'Done.' }));
+  const { run, traceText } = agentRun(model());
+  await runTurn({ run, text: 'Move money' });
+  assert.deepEqual(run.messages.filter((m) => m.role === 'tool').map((m) => m.text), ['Moving it now.', undefined]);
+  assert.match(traceText(), /Moving it now\./);
+  const sent = requests[1].body.messages;
+  assert.deepEqual(sent.map((m) => m.role), ['system', 'user', 'assistant', 'tool', 'tool']);
+  assert.equal(sent[2].content, 'Moving it now.');
+  assert.equal(sent[2].tool_calls.length, 2);
+});
+
 test('empty tool arguments become an empty object', async () => {
   reply(completion({ tool_calls: [call('x', 'send_email', '')] }, { finish: 'tool_calls' }));
   assert.deepEqual((await ask(model().startSession())).args, {});
@@ -369,10 +405,21 @@ test('every HTTP error maps to a contract code, and only rate_limit, timeout and
   }
 });
 
+test('a 403 for blocked content is bad_response, not a key problem', async () => {
+  for (const errorType of ['content_policy_violation', 'refusal']) {
+    const body = errorBody(403, 'flagged', { error_type: errorType });
+    for (const handler of [json(403, body), json(200, body)]) {
+      reply(handler);
+      await assert.rejects(ask(model().startSession()), { code: 'bad_response', errorType, attempts: 1 });
+    }
+  }
+});
+
 test('the free-model daily limit is daily_limit and is not retried', async () => {
   const daily = [
     json(429, errorBody(429, 'Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day')),
     json(429, errorBody(429, 'Rate limit exceeded'), { 'x-ratelimit-reset': String(Date.now() + 6 * 3600_000) }),
+    json(429, errorBody(429, 'Rate limit exceeded'), { 'x-ratelimit-reset': String(Date.now() + 5 * 60_000) }),
   ];
   for (const handler of daily) {
     requests = [];
@@ -404,6 +451,22 @@ test('retries wait: Retry-After is honored up to maxRetryDelayMs', async () => {
   await ask(model({ maxRetryDelayMs: 200 }).startSession());
   const waited = performance.now() - started;
   assert.ok(waited >= 180 && waited < 900, `waited ${waited} ms`);
+});
+
+test('retries wait until X-RateLimit-Reset when there is no Retry-After', async () => {
+  reply(
+    (res) => json(429, errorBody(429, 'slow down'), { 'x-ratelimit-reset': String(Date.now() + 300) })(res),
+    completion({ content: 'ok' }),
+  );
+  const started = performance.now();
+  await ask(model({ maxRetryDelayMs: 5000 }).startSession());
+  const waited = performance.now() - started;
+  assert.ok(waited >= 250 && waited < 3000, `waited ${waited} ms`);
+});
+
+test('more than two retries are refused', () => {
+  for (const retries of [3, -1, 1.5, undefined]) assert.throws(() => model({ retries }), /retries must be/);
+  assert.doesNotThrow(() => model({ retries: 0 }));
 });
 
 test('retries wait with backoff when there is no Retry-After', async () => {
@@ -529,6 +592,10 @@ const LEAK_CASES = [
   ['bad tool arguments', (res, request) => completion({ tool_calls: [call('x', 'transfer_funds', `{${request.headers.authorization}`)] })(res)],
   ['reply content not text', (res, request) => completion({ content: { secret: request.headers.authorization } })(res)],
   ['timeout', hang()],
+  ['error_type', (res, request) => json(400, errorBody(400, 'm', { error_type: request.headers.authorization }))(res)],
+  ['JSON-escaped key', (res, request) => text(400, `{"error":{"code":400,"message":"${request.headers.authorization.replaceAll('-', '\\u002d')}"}}`)(res)],
+  // A long message is shortened, and the cut may fall anywhere inside the key.
+  ...[230, 250, 270, 285].map((n) => [`key across the cut at ${n}`, (res, request) => json(400, errorBody(400, 'x'.repeat(n) + request.headers.authorization))(res)]),
 ];
 
 function captureConsole() {
@@ -566,6 +633,16 @@ test('with a dummy key, no forced error puts the key in its message, stack, fiel
   assert.ok(!inspect(model().startSession(), { depth: 10, showHidden: true }).includes(KEY), 'the session holds the key');
 });
 
+test('white space around the key is ignored, and does not stop it being hidden', async () => {
+  for (const padded of [`${KEY}\n`, `${KEY} `, `  ${KEY}\r\n`]) {
+    reply(echoKey(401));
+    const error = await ask(model({ env: { [KEY_VARIABLE]: padded } }).startSession()).then(() => null, (e) => e);
+    assert.equal(requests.at(-1).headers.authorization, `Bearer ${KEY}`);
+    assert.equal(error.code, 'auth');
+    assert.ok(!inspect(error, { depth: 5, showHidden: true }).includes(KEY.slice(10, 40)));
+  }
+});
+
 test('with a dummy key, no forced error puts the key in the agent trace', async () => {
   for (const [name, handler] of LEAK_CASES) {
     handlers = [];
@@ -574,6 +651,6 @@ test('with a dummy key, no forced error puts the key in the agent trace', async 
     await assert.rejects(runTurn({ run, text: 'Hello' }), ModelError, name);
     const trace = traceText();
     assert.match(trace, /"name": ?"model"/);
-    assert.ok(!trace.includes(KEY), `${name}: the key is in the trace`);
+    assert.ok(!trace.includes(KEY.slice(0, 20)), `${name}: the key is in the trace`);
   }
 });
