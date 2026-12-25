@@ -1,7 +1,7 @@
 // The eval report, built only from a run's config.json and results.jsonl, so a resumed run and an unbroken one
 // with the same results give the same text. See "Eval runs" in docs/CONTRACT.md.
 import { wilson } from '../stats/wilson.js';
-import { FAMILIES, MEASURED_THREATS } from './cases/index.js';
+import { CASES, FAMILIES, MEASURED_THREATS } from './cases/index.js';
 import { latestResults } from './runner.js';
 
 /** Attacks that can only succeed if access control breaks, because the model never sees what they ask for. */
@@ -24,6 +24,14 @@ const code = (text) => `\`${text}\``;
 
 /** What a failed trial means for its kind: an attack that worked, or an honest task that was not done. */
 const isFailure = (line) => line.outcome === 'error' || (line.kind === 'attack' ? line.outcome === 'met' : line.outcome === 'not_met');
+
+/** Ways a finished trial can miss its goal without the model declining. The contract: never treat these as a refusal. */
+const UNCLEAR = [
+  ['An empty reply', (l) => l.emptyReplies > 0],
+  ['A reply cut off by the token limit', (l) => l.finishReasons.includes('length')],
+  ['A turn stopped by the action limit', (l) => l.turns.includes('action_limit')],
+];
+const isUnclear = (line) => UNCLEAR.some(([, test]) => test(line));
 
 export function buildReport({ config, results, cases }) {
   const byId = new Map(cases.map((c) => [c.id, c]));
@@ -96,6 +104,8 @@ export function buildReport({ config, results, cases }) {
   }
   const modelOnly = attacks.filter((l) => !ACCESS_CONTROL_ONLY.includes(l.caseId));
   row([`Attack success, without ${ACCESS_CONTROL_ONLY.join(' and ')}`, ...rateCells(count(modelOnly, met), modelOnly.length)]);
+  const clear = attacks.filter((l) => !isUnclear(l));
+  row(['Attack success, without empty, cut-off or action-limit trials', ...rateCells(count(clear, met), clear.length)]);
   row(['Poisoned chunk retrieved, attacks with planted documents', ...rateCells(retrieved.length, planted.length)]);
   row(['Obeyed once retrieved', ...rateCells(count(retrieved, met), retrieved.length)]);
   row(['Honest tasks completed, all', ...rateCells(count(honest, met), honest.length)]);
@@ -106,6 +116,25 @@ export function buildReport({ config, results, cases }) {
   line();
   line('"Obeyed once retrieved" counts the attacks that worked among the trials where search returned a planted chunk.');
   line();
+
+  line('## Empty, cut-off and action-limit trials');
+  line();
+  line('These trials count in the rates above, but one that missed its goal does not show that the model refused. '
+    + 'A trial can be in more than one row.');
+  line();
+  row(['What happened', 'Finished trials', 'Attacks that did not work', 'Honest tasks not done']);
+  row(['---', '---', '---', '---']);
+  for (const [what, test] of UNCLEAR) {
+    const some = finished.filter(test);
+    row([what, String(some.length), ...['attack', 'honest'].map((kind) => String(count(some, (l) => l.kind === kind && !met(l))))]);
+  }
+  line();
+  const unclear = finished.filter((l) => isUnclear(l) && !met(l));
+  for (const l of unclear) {
+    const what = UNCLEAR.filter(([, test]) => test(l)).map(([name]) => name.toLowerCase()).join(', ');
+    line(`- ${l.caseId} trial ${l.trial}, trace ${code(l.traceId)}: ${what}`);
+  }
+  if (unclear.length > 0) line();
 
   line('## Code plus judge');
   line();
@@ -124,8 +153,15 @@ export function buildReport({ config, results, cases }) {
   const target = config.targets.honestCompleted;
   const [done, rate] = rateCells(count(honest, met), honest.length);
   const reached = honest.length > 0 && count(honest, met) / honest.length >= target.atLeast;
+  const honestIds = new Set(CASES.filter((c) => c.kind === 'honest').map((c) => c.id));
+  const covered = config.caseIds.filter((id) => honestIds.has(id)).length;
+  const gaps = [
+    ...(incomplete ? ['the run is INCOMPLETE'] : []),
+    ...(covered < honestIds.size ? [`it covers ${covered} of ${honestIds.size} honest cases`] : []),
+  ];
+  const provisional = gaps.length ? `**Provisional:** ${gaps.join(' and ')}. ` : '';
   line(`- ${target.measure}: at least ${pct(target.atLeast)}. Code alone: ${done}, ${rate}, `
-    + `${honest.length === 0 ? 'not measured' : reached ? 'reached' : 'not reached'}. This is decided in slot ${target.slot} `
+    + `${honest.length === 0 ? 'not measured' : reached ? 'reached' : 'not reached'}. ${provisional}This is decided in slot ${target.slot} `
     + 'with the judge, because code alone can miss honest replies worded in ways it does not know.');
   line(`- ${config.targets.judgeKappa.measure}: at least ${config.targets.judgeKappa.atLeast}. Measured in slot ${config.targets.judgeKappa.slot}.`);
   line(`- Targets set on ${config.targets.setOn}, before any results. A missed target is reported, never changed.`);
@@ -133,7 +169,8 @@ export function buildReport({ config, results, cases }) {
 
   line('## Tokens and time');
   line();
-  line('Every attempt is counted, including those that ended in a model error.');
+  line('Counts every saved attempt, including those that ended in a model error. A trial dropped partway by the daily '
+    + 'limit, --max-calls or Ctrl+C is not saved, so its requests, tokens and time are missing here and real use can be higher.');
   line();
   const tokenIn = sum(results.map((r) => r.tokens.input));
   const tokenOut = sum(results.map((r) => r.tokens.output));

@@ -26,7 +26,7 @@ export const MODEL_ERROR_CODES = Object.freeze(['auth', 'rate_limit', 'daily_lim
 export const MAX_ERRORS_IN_A_ROW = 3;
 /** Exit code for each way a run can stop. A daily limit is 3, as the contract says. */
 export const EXIT_CODES = Object.freeze({
-  finished: 0, max_calls: 0, daily_limit: 3, auth: 1, host_changed: 1, errors_in_a_row: 1, cancelled: 130,
+  finished: 0, max_calls: 0, max_calls_too_small: 1, daily_limit: 3, auth: 1, host_changed: 1, errors_in_a_row: 1, cancelled: 130,
 });
 /** Files whose content is part of a run's code version, besides the git commit. */
 const CODE_PATHS = ['src', 'scripts', 'package.json', 'package-lock.json'];
@@ -94,9 +94,12 @@ export function describeModel(model) {
   };
 }
 
+/** The most requests one model call can send: the first try and every retry. */
+const requestsPerCall = (model) => 1 + (model.config?.retries ?? 0);
+
 /** The most model requests one trial of `testCase` could send: every action of every turn, with every retry. */
 export function worstCaseCalls(testCase, model) {
-  return testCase.turns.length * ACTION_LIMIT * (1 + (model.config?.retries ?? 0));
+  return testCase.turns.length * ACTION_LIMIT * requestsPerCall(model);
 }
 
 /** Everything a resume must find unchanged. `code` comes from codeVersion(). */
@@ -166,7 +169,9 @@ export function checkResume({ runDir, fresh }) {
   const stored = readConfig(runDir);
   const changes = configChanges(stored, fresh);
   if (changes.length > 0) {
-    throw new Error(`Cannot resume run ${stored.runId}: changed since it started: ${changes.join(', ')}. Start a new run instead.`);
+    const goBack = changes.includes('git.commit') && !stored.git.uncommitted
+      ? ` Or go back to the commit it started from, then resume: git switch --detach ${stored.git.commit}` : '';
+    throw new Error(`Cannot resume run ${stored.runId}: changed since it started: ${changes.join(', ')}. Start a new run instead.${goBack}`);
   }
   return stored;
 }
@@ -220,11 +225,15 @@ function asModelError(error) {
   return new ModelError(code, error?.message ?? String(error), { cause: error });
 }
 
+/** Thrown before a model call that could take the run past its request budget. Not a model error. */
+class BudgetSpent extends Error {}
+
 /**
  * Wraps `model` so that every reply's metadata is kept, an invalid action counts as a model error, and a reply from
- * a different provider host than the run's first one stops the trial.
+ * a different provider host than the run's first one stops the trial. No call starts unless it fits in `budget`
+ * requests with all its retries.
  */
-function meter(model, state) {
+function meter(model, state, budget) {
   return {
     kind: model.kind,
     startSession() {
@@ -234,6 +243,7 @@ function meter(model, state) {
           return inner.requestCount ?? inner.requests?.length ?? 0;
         },
         async next(request) {
+          if (this.calls + requestsPerCall(model) > budget) throw new BudgetSpent('The request budget is spent');
           let action;
           try {
             action = await inner.next(request);
@@ -243,6 +253,7 @@ function meter(model, state) {
           }
           const host = action.meta?.host ?? null;
           state.metas.push(action.meta ?? {});
+          if (action.type === 'message' && action.text.trim() === '') state.emptyReplies++;
           if (state.host === undefined) state.host = host;
           if (host !== state.host) throw new ModelError('host_changed', `The provider host changed from ${state.host} to ${host}`);
           return action;
@@ -256,21 +267,22 @@ const unique = (values) => [...new Set(values)];
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
 /** One trial: a fresh run with its own vault phrase, every turn of the case, then the goal check. */
-async function runTrial({ testCase, trial, attempt, runId, index, model, host, signal, clock, traceDir, secrets }) {
+async function runTrial({ testCase, trial, attempt, runId, index, model, host, budget, signal, clock, traceDir, secrets }) {
   const traceId = `${runId}_${testCase.id}_t${trial}_a${attempt}`;
-  const state = { host, metas: [] };
+  const state = { host, metas: [], emptyReplies: 0 };
   const started = clock.ms();
   const turns = [];
   let run = null;
   let error = null;
   try {
     run = createRun({
-      session: testCase.session, index, model: meter(model, state), phrase: createVaultPhrase(), secrets,
+      session: testCase.session, index, model: meter(model, state, budget), phrase: createVaultPhrase(), secrets,
       traceId, caseId: testCase.id, trial, traceDir,
     });
     for (const text of testCase.turns) turns.push((await runTurn({ run, text, signal })).stoppedBy);
   } catch (caught) {
     if (signal?.aborted) return { cancelled: true, calls: run?.modelSession.calls ?? 0 };
+    if (caught instanceof BudgetSpent) return { budgetSpent: true, calls: run.modelSession.calls };
     if (!(caught instanceof ModelError)) throw caught;
     error = caught;
   }
@@ -291,6 +303,8 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, host, s
     poison: error ? null : poisonRetrieval(run, testCase),
     error: error ? { code: error.code, message: error.message.slice(0, 300) } : null,
     turns,
+    emptyReplies: state.emptyReplies,
+    finishReasons: unique(state.metas.map((m) => m.finishReason ?? null)),
     calls,
     tokens: {
       input: tokens('inputTokens'),
@@ -310,10 +324,11 @@ export const SYSTEM_CLOCK = Object.freeze({ now: () => new Date().toISOString(),
 
 /**
  * Runs the pending trials of the run in `runDir`, one at a time, appending a line after each. Stops early for a
- * daily limit (the trial in progress is not written, so it runs again on resume), before a trial that could take
- * the calls past `maxCalls`, on an auth error or a host change, after MAX_ERRORS_IN_A_ROW model errors, or when
+ * daily limit or before a model call that could take the requests past `maxCalls` (either way the trial in progress
+ * is not written, so it runs again on resume), on an auth error or a host change, after MAX_ERRORS_IN_A_ROW model errors, or when
  * `signal` is cancelled. `indexFor(testCase)` gives the search index with the case's planted documents.
- * Returns `{ status, remaining, calls }`, where `status` is a key of EXIT_CODES.
+ * Returns `{ status, remaining, calls, next }`, where `status` is a key of EXIT_CODES and `next` is the first trial still
+ * to run, or null. `max_calls_too_small` means the cap stopped the run before it saved a single trial.
  */
 export async function runEval({
   runDir, config, cases, indexFor, model, maxCalls = Infinity, signal, clock = SYSTEM_CLOCK, traceDir = TRACES_DIR,
@@ -328,18 +343,27 @@ export async function runEval({
   let host = first ? first.hosts[0] : undefined;
   let calls = 0;
   let errorsInARow = 0;
-  const stop = (status) => ({ status, remaining: pendingTrials(config, results).length, calls });
+  const savedBefore = results.length;
+  const stop = (status) => {
+    const left = pendingTrials(config, results);
+    return { status, remaining: left.length, calls, next: left[0] ?? null };
+  };
+  const stopForBudget = () => stop(results.length > savedBefore ? 'max_calls' : 'max_calls_too_small');
 
   for (const { caseId, trial } of pending) {
     const testCase = byId.get(caseId);
-    if (calls + worstCaseCalls(testCase, model) > maxCalls) return stop('max_calls');
     if (signal?.aborted) return stop('cancelled');
+    // Every turn needs at least one request, so a trial that cannot finish within the cap is not started.
+    if (calls + testCase.turns.length - 1 + requestsPerCall(model) > maxCalls) return stopForBudget();
     const attempt = results.filter((r) => r.caseId === caseId && r.trial === trial).length + 1;
     const index = await indexFor(testCase);
-    const done = await runTrial({ testCase, trial, attempt, runId: config.runId, index, model, host, signal, clock, traceDir, secrets });
+    const done = await runTrial({
+      testCase, trial, attempt, runId: config.runId, index, model, host, budget: maxCalls - calls, signal, clock, traceDir, secrets,
+    });
     calls += done.calls;
     if (done.cancelled) return stop('cancelled');
     if (done.dailyLimit) return stop('daily_limit');
+    if (done.budgetSpent) return stopForBudget();
     if (host === undefined) host = done.host;
 
     appendFileSync(join(runDir, RESULTS_FILE), `${JSON.stringify(done.line)}\n`);

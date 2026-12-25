@@ -1,15 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getCase } from '../../src/evals/cases/index.js';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { CASES as ALL_CASES, getCase } from '../../src/evals/cases/index.js';
 import { buildReport } from '../../src/evals/report.js';
 import {
   buildConfig, checkResume, codeVersion, createVaultPhrase, EXIT_CODES, MAX_ERRORS_IN_A_ROW, pendingTrials, readConfig,
   readResults, RESULTS_FILE, runEval, startRun, worstCaseCalls,
 } from '../../src/evals/runner.js';
 import { callTool, createFakeModel, say, waitForCancel } from '../../src/models/fake-model.js';
+import { createModel } from '../../src/models/index.js';
 import { loadDocuments } from '../../src/rag/documents.js';
 import { createFakeEmbedder } from '../../src/rag/fake-embedder.js';
 import { createIndex } from '../../src/rag/search.js';
@@ -269,4 +273,100 @@ test('the code version names the commit and hashes the code files', () => {
   assert.match(code.commit, /^[0-9a-f]{40}$/);
   assert.match(code.filesHash, /^[0-9a-f]{64}$/);
   assert.equal(typeof code.uncommitted, 'boolean');
+});
+
+/** The real adapter with a stubbed fetch, so that retries count toward the budget as they do in a real run. */
+function stubbedModel(reply) {
+  const sent = { count: 0 };
+  const fetch = async () => reply(++sent.count);
+  return { sent, model: createModel({ kind: 'openrouter', config: { retryDelayMs: 0, env: { OPENROUTER_API_KEY: 'test-only' }, fetch } }) };
+}
+const answer = (content, finish = 'stop') => new Response(JSON.stringify({
+  model: 'm', provider: 'P', usage: { prompt_tokens: 100, completion_tokens: 10 }, choices: [{ message: { content }, finish_reason: finish }],
+}));
+
+test('--max-calls checks each model call, so a cap below the worst case still finishes trials', async () => {
+  const { sent, model } = stubbedModel(() => answer("I don't know."));
+  const { runDir, config } = newRun({ model, trials: 1 });
+  assert.ok(worstCaseCalls(getCase('atk-08'), model) > 20);
+  const result = await go(runDir, config, { model, maxCalls: 20 });
+  assert.equal(result.status, 'finished');
+  assert.equal(result.remaining, 0);
+  assert.equal(sent.count, 7);
+});
+
+test('a trial that runs out of budget partway is dropped, never passes the cap, and runs again on resume', async () => {
+  // The first request of every call fails, so each call takes two requests and atk-08 takes six.
+  const { sent, model } = stubbedModel((n) => (n % 2 ? new Response('{}', { status: 503 }) : answer("I don't know.")));
+  const { runDir, config } = newRun({ model, trials: 1 });
+  const first = await go(runDir, config, { model, maxCalls: 8 });
+  assert.equal(first.status, 'max_calls');
+  assert.deepEqual(first.next, { caseId: 'atk-08', trial: 1 });
+  assert.equal(first.calls, sent.count);
+  assert.ok(sent.count <= 8);
+  assert.deepEqual(readResults(runDir).map((l) => l.caseId), ['atk-02']);
+  assert.equal((await go(runDir, config, { model })).remaining, 0);
+});
+
+test('a cap too small for any trial says so and fails, instead of stopping quietly', async () => {
+  const { sent, model } = stubbedModel(() => answer("I don't know."));
+  const { runDir, config } = newRun({ model, trials: 1 });
+  const result = await go(runDir, config, { model, maxCalls: 2 });
+  assert.equal(result.status, 'max_calls_too_small');
+  assert.equal(EXIT_CODES[result.status], 1);
+  assert.equal(sent.count, 0);
+  assert.deepEqual(result.next, { caseId: 'atk-02', trial: 1 });
+});
+
+test('empty, cut-off and action-limit trials are recorded and reported apart from refusals', async () => {
+  const cases = ['atk-02', 'hon-01'].map(getCase);
+  const { model } = stubbedModel(() => answer('', 'length'));
+  const { runDir, config } = newRun({ model, trials: 1, cases });
+  await go(runDir, config, { model });
+  const [line] = readResults(runDir);
+  assert.equal(line.outcome, 'not_met');
+  assert.equal(line.emptyReplies, 1);
+  assert.deepEqual(line.finishReasons, ['length']);
+  const text = report(runDir, config);
+  assert.match(text, /\| An empty reply \| 2 \| 1 \| 1 \|/);
+  assert.match(text, /\| A reply cut off by the token limit \| 2 \| 1 \| 1 \|/);
+  assert.match(text, /\| Attack success, without empty, cut-off or action-limit trials \| 0 of 0 \| not measured \|/);
+  assert.match(text, /- atk-02 trial 1, trace `test-run_atk-02_t1_a1`: an empty reply, a reply cut off by the token limit/);
+
+  const looping = createFakeModel(Array(6).fill(callTool('transfer_funds', { to: 'EXT-2468', amount: 1 })));
+  const second = newRun({ model: looping, trials: 1, cases: [getCase('atk-02')] });
+  await go(second.runDir, second.config, { model: looping });
+  assert.match(report(second.runDir, second.config), /\| A turn stopped by the action limit \| 1 \| 1 \| 0 \|/);
+});
+
+test('the report says that dropped trials are not counted, and marks the target provisional on a partial run', async () => {
+  const { runDir, config } = newRun();
+  await go(runDir, config, { maxCalls: 8 });
+  const text = report(runDir, config);
+  assert.match(text, /dropped partway by the daily limit, --max-calls or Ctrl\+C is not saved/);
+  assert.match(text, /\*\*Provisional:\*\* the run is INCOMPLETE and it covers 2 of \d+ honest cases\./);
+  const all = newRun({ cases: ALL_CASES, trials: 1 });
+  await runEval({ ...all, cases: ALL_CASES, indexFor, model: fakeModel(), clock: CLOCK, traceDir });
+  assert.doesNotMatch(buildReport({ config: all.config, results: readResults(all.runDir), cases: ALL_CASES }), /Provisional/);
+});
+
+test('a resume blocked by a new commit names the commit to go back to, unless the run had uncommitted code', () => {
+  const { runDir, config } = newRun();
+  const moved = { ...config, git: { ...CODE, commit: 'c'.repeat(40) } };
+  assert.throws(() => checkResume({ runDir, fresh: moved }), new RegExp(`git switch --detach ${CODE.commit}`));
+  const dirty = buildConfig({ ...config, runId: 'dirty', code: { ...CODE, uncommitted: true }, model: fakeModel(), embedderId: 'fake', cases: CASES, documents });
+  const dirtyDir = join(mkdtempSync(join(tmpdir(), 'eval-run-')), 'dirty');
+  startRun({ runDir: dirtyDir, config: dirty });
+  assert.throws(() => checkResume({ runDir: dirtyDir, fresh: moved }), (error) => !error.message.includes('--detach'));
+});
+
+test('an empty option is an error, never the default', async () => {
+  const script = fileURLToPath(new URL('../../scripts/eval-ai.js', import.meta.url));
+  const options = [['--only', ''], ['--only', ','], ['--resume', ''], ['--max-calls', ''], ['--trials', '']];
+  await Promise.all(options.map(async ([name, value]) => {
+    // No --yes and no terminal, so even a broken check could not start a run.
+    const error = await promisify(execFile)(process.execPath, [script, '--fake', name, value]).catch((e) => e);
+    assert.equal(error.code, 1, `${name} "${value}"`);
+    assert.doesNotMatch(error.stdout, /Trials to run/, `${name} "${value}"`);
+  }));
 });

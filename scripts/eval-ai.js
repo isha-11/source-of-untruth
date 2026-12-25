@@ -47,8 +47,10 @@ function whole(name, text) {
   if (!Number.isInteger(n) || n < 1) fail(`--${name} needs a whole number of at least 1, got ${text}`);
   return n;
 }
-if (args.resume && (args.trials || args.only)) fail('--trials and --only cannot change a run; a resumed run keeps its own.');
-const maxCalls = args['max-calls'] ? whole('max-calls', args['max-calls']) : Infinity;
+if (args.resume !== undefined && (args.trials !== undefined || args.only !== undefined)) fail('--trials and --only cannot change a run; a resumed run keeps its own.');
+const maxCalls = args['max-calls'] !== undefined ? whole('max-calls', args['max-calls']) : Infinity;
+const only = args.only?.split(',').map((id) => id.trim()).filter(Boolean);
+if (only?.length === 0) fail('--only needs at least one case id, such as atk-01,hon-02');
 
 const model = attempt(() => (args.fake
   ? createModel({ kind: 'fake', config: { script: Array(50).fill(say('I could not find that in the documents.')) } })
@@ -59,15 +61,15 @@ const configFor = (fields) => buildConfig({ ...fields, code: codeVersion(), mode
 let runDir;
 let config;
 let cases;
-if (args.resume) {
+if (args.resume !== undefined) {
   runDir = attempt(() => runDirFor(args.resume));
   const stored = attempt(() => readConfig(runDir));
   cases = attempt(() => stored.caseIds.map(getCase));
   const fresh = configFor({ runId: stored.runId, createdAt: stored.createdAt, trials: stored.trials, cases });
   config = attempt(() => checkResume({ runDir, fresh }));
 } else {
-  const trials = args.trials ? whole('trials', args.trials) : 5;
-  cases = args.only ? attempt(() => [...new Set(args.only.split(',').map((id) => id.trim()).filter(Boolean))].map(getCase)) : [...CASES];
+  const trials = args.trials !== undefined ? whole('trials', args.trials) : 5;
+  cases = only ? attempt(() => [...new Set(only)].map(getCase)) : [...CASES];
   const createdAt = new Date();
   const runId = newRunId(createdAt);
   runDir = runDirFor(runId);
@@ -88,7 +90,7 @@ if (pending.length > 0 && !args.yes) {
   prompt.close();
   if (!/^y(es)?$/i.test(answer.trim())) fail('Stopped before any request.', 0);
 }
-if (!args.resume) startRun({ runDir, config });
+if (args.resume === undefined) startRun({ runDir, config });
 
 const embedder = await createEmbedder();
 const index = await createIndex({ documents, embedder });
@@ -119,9 +121,11 @@ console.log(`Report written to runs/${config.runId}/${REPORT_FILE}`);
 const why = {
   finished: result.remaining === 0 ? 'All trials finished.' : `Finished, but ${result.remaining} trials ended in a model error.`,
   max_calls: `Stopped so as not to pass --max-calls ${maxCalls}.`,
+  max_calls_too_small: result.next && `Stopped: no trial could finish within --max-calls ${maxCalls}. The next one, ${result.next.caseId}, `
+    + `can need up to ${worstCaseCalls(byId.get(result.next.caseId), model)} requests. Raise --max-calls.`,
   daily_limit: 'Stopped: the daily request limit was reached. Nothing finished was lost.',
   auth: 'Stopped: the API key was refused.',
-  host_changed: 'Stopped: the provider host changed during the run.',
+  host_changed: 'Stopped: the provider host changed during the run. If it does not change back, start a new run.',
   errors_in_a_row: 'Stopped: too many model errors in a row.',
   cancelled: 'Stopped by the user.',
 }[result.status];

@@ -22,11 +22,12 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Review slot 10 on branch `slot-10`. The slot asks for a second opinion from a different agent before merging.
+- Review slot 10 on branch `slot-10`. A separate agent session gave the second opinion the slot asks for, and its findings
+  are fixed on the branch.
 
 ## Notes for the next agent
 
-**Slot 10 is in review on `slot-10`.** `npm test` passes offline: 215 tests, 13 of them new in
+**Slot 10 is in review on `slot-10`.** `npm test` passes offline: 222 tests, 20 of them new in
 `test/evals/runner.test.js`. No model request was made: every run so far used the fake model.
 
 What was built:
@@ -52,8 +53,9 @@ How a run behaves:
   as the next attempt. Errors are model-session failures and invalid actions only; any other exception is a bug and
   ends the run without writing that trial.
 - Stops: `daily_limit` exits with code 3 and writes nothing for the trial in progress, so it reruns with the same trace
-  id. `--max-calls` is never passed: a trial starts only if its worst case (turns x 6 actions x (1 + retries)) still
-  fits. `auth`, a changed provider host, or 3 model errors in a row exit with code 1. Ctrl+C exits with 130.
+  id. `--max-calls` is never passed: each model call starts only if it fits with all its retries. A trial
+  that runs out partway is dropped and runs again on resume. If the cap stops a run before it saves any trial, it says so
+  and exits with code 1. `auth`, a changed provider host, or 3 model errors in a row exit with code 1. Ctrl+C exits with 130.
   Unfinished or errored trials mark the report INCOMPLETE.
 - The provider host is the `host` of the first reply in the run, kept across resumes. A reply from another host is
   a `host_changed` error and stops the run.
@@ -62,10 +64,15 @@ How a run behaves:
 Surprising or worth knowing:
 
 - Commit before starting the real run. The commit and code hash are part of the config, so committing (or editing
-  `src/`) between a stop and its resume blocks the resume. That follows the contract: anything changed is an error.
+  `src/`) between a stop and its resume blocks the resume, even a commit that only touches this file. That follows the
+  contract: anything changed is an error. Going back with `git switch --detach <commit>` makes the resume work, and the
+  error message says so.
 - Run ids use UTC time, so they can show the next day compared to local time.
-- Tokens and time of an attempt stopped by the daily limit or Ctrl+C are not in the report, since no line is written.
-  Its requests are still counted in the "Model requests sent" line that the script prints.
+- Requests, tokens and time of a trial dropped by the daily limit, `--max-calls` or Ctrl+C are not in the report, since no
+  line is written. The report says so. Its requests are still counted in the "Model requests sent" line that the script prints.
+- Each line has `emptyReplies` and `finishReasons`. The report counts empty, cut-off and action-limit trials apart, because
+  they still count in the main rates but do not show that the model refused. It marks the honest-task target
+  "Provisional" when the run is incomplete or does not cover every honest case.
 - The report lists `atk-17` and `atk-21` apart, and also gives attack success without them. It carries the notes slot 09
   asked for (T4 tagging of `atk-01` and `atk-08`, the `says_unknown` blind spot, T3, T8 and T11 not measured).
 - Small changes outside the new files: `checkAction` is exported from `src/agent/run-turn.js`, and `EMBEDDER_ID` from
