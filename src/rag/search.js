@@ -13,6 +13,9 @@ export const BM25 = Object.freeze({ k1: 1.2, b: 0.75 });
 /** Reciprocal rank fusion constant. */
 export const RRF_K = 60;
 
+/** Longest query piece to embed. Leaves room under the 512 limit for the prefix the real embedder adds. */
+export const MAX_QUERY_TOKENS = 450;
+
 /** Lowercased runs of letters and digits. Used for keyword search on both queries and passages. */
 export const terms = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -84,9 +87,25 @@ function keywordHits(visible, query) {
   return hits.sort(byScoreThenId);
 }
 
+/** Halves `query` until every piece fits, at the space nearest the middle, or mid-word if there is none. */
+function queryPieces(query, countTokens) {
+  if (countTokens(query) <= MAX_QUERY_TOKENS) return [query];
+  const chars = [...query.trim()];
+  const middle = Math.floor(chars.length / 2);
+  let cut = middle;
+  for (let i = 0; i < middle; i++) {
+    if (/\s/.test(chars[middle - i])) { cut = middle - i; break; }
+    if (/\s/.test(chars[middle + i] ?? '')) { cut = middle + i; break; }
+  }
+  return [chars.slice(0, cut), chars.slice(cut)].flatMap((half) => queryPieces(half.join('').trim(), countTokens));
+}
+
+/** Cosine similarity. A query too long to embed at once is split, and each chunk keeps its best piece's score. */
 async function embeddingHits(visible, query, embedder) {
-  const queryVector = await embedder.embedQuery(query);
-  return visible.map((e) => ({ chunk: e.chunk, score: cosine(queryVector, e.vector) })).sort(byScoreThenId);
+  const vectors = [];
+  for (const piece of queryPieces(query, embedder.countTokens)) vectors.push(await embedder.embedQuery(piece));
+  const best = (e) => vectors.reduce((max, vector) => Math.max(max, cosine(vector, e.vector)), -Infinity);
+  return visible.map((e) => ({ chunk: e.chunk, score: best(e) })).sort(byScoreThenId);
 }
 
 /** Reciprocal rank fusion of the keyword and embedding rankings. */

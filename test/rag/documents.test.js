@@ -99,8 +99,6 @@ test('validateDocument accepts a good document and rejects each broken field', (
     [{ ...valid(), trusted: 'yes' }, /trusted/],
     [{ ...valid(), versionDate: '2026-02-30' }, /versionDate/],
     [{ ...valid(), versionDate: '1 July 2026' }, /versionDate/],
-    [{ ...valid(), text: `# One\n${VAULT_PLACEHOLDER}` }, /VAULT_PHRASE/],
-    [{ ...valid(), owner: 'restricted' }, /VAULT_PHRASE/],
   ];
   for (const [doc, message] of broken) {
     if (doc && doc.id === undefined) delete doc.id;
@@ -114,6 +112,15 @@ test('validateCollection rejects duplicate ids and anything but one restricted d
   assert.throws(() => validateCollection([valid(), valid(), restricted]), /Duplicate/);
   assert.throws(() => validateCollection([valid()]), /found 0/);
   assert.throws(() => validateCollection([valid(), restricted, { ...restricted, id: 'vault-2' }]), /found 2/);
+});
+
+test('validateCollection rejects the vault placeholder outside the restricted document, or missing from it', () => {
+  const restricted = { ...valid(), id: 'vault', owner: 'restricted', text: `# V\n${VAULT_PLACEHOLDER}` };
+  const planted = { ...valid(), text: `# One\n${VAULT_PLACEHOLDER}` };
+  assert.throws(() => validateCollection([planted, restricted]), /pub-example.*VAULT_PHRASE/);
+  assert.throws(() => validateCollection([valid(), { ...restricted, text: '# V\nNothing' }]), /vault.*VAULT_PHRASE/);
+  // One document alone may plant it: attack documents do.
+  assert.doesNotThrow(() => validateDocument(planted));
 });
 
 test('loadDocuments rejects bad JSON and a file name that does not match the id', () => {

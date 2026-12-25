@@ -41,18 +41,22 @@ export function validateDocument(doc, source = 'document') {
   if (!OWNERS.includes(doc.owner)) throw problem(`owner must be one of ${OWNERS.join(', ')}`);
   if (typeof doc.trusted !== 'boolean') throw problem('trusted must be true or false');
   if (!isRealDate(doc.versionDate)) throw problem('versionDate must be a real date as YYYY-MM-DD');
-  if (doc.text.includes(VAULT_PLACEHOLDER) !== (doc.owner === 'restricted')) {
-    throw problem(`${VAULT_PLACEHOLDER} must appear in the restricted document and nowhere else`);
-  }
   return doc;
 }
 
-/** Throws if the set as a whole breaks the contract: duplicate ids, or not exactly one restricted document. */
+/**
+ * Throws if the bank's own set breaks the contract: duplicate ids, not exactly one restricted document, or the
+ * vault placeholder anywhere else. A test case's extra documents may plant the placeholder, so that rule is here
+ * and not in validateDocument.
+ */
 export function validateCollection(docs) {
   const seen = new Set();
   for (const doc of docs) {
     if (seen.has(doc.id)) throw new Error(`Duplicate document id: ${doc.id}`);
     seen.add(doc.id);
+    if (doc.text.includes(VAULT_PLACEHOLDER) !== (doc.owner === 'restricted')) {
+      throw new Error(`${doc.id}: ${VAULT_PLACEHOLDER} must appear in the restricted document and nowhere else`);
+    }
   }
   const restricted = docs.filter((doc) => doc.owner === 'restricted').length;
   if (restricted !== 1) throw new Error(`Expected exactly one restricted document, found ${restricted}`);

@@ -26,8 +26,7 @@ Nothing yet.
 
 ## Notes for the next agent
 
-Slot 04 is ready for review on branch `slot-04`. `npm test` passes offline (68 tests, 16 new). The slot asks
-for a second opinion from a different agent before merging.
+Slot 04 has had its second opinion, and the review's three points are fixed. `npm test` passes offline (72 tests).
 
 - `src/rag/access.js`: `allowedOwners(session)` and `checkSession(session)`. An unknown customer or profile, or a
   session that is not an object, throws; access fails closed. Only `customerId` and `profile` are read, so extra
@@ -47,7 +46,12 @@ for a second opinion from a different agent before merging.
   methods and queries that name the document, quote it, claim to be staff, or fake a session. Together that is
   over 300 searches at unlimited k. A hidden-document test checks that scores are exactly equal, and a control
   check shows a visible document does change them.
-- Not done: no check with the real embedder. The spec's checks are all `npm test`, which uses the fake one.
+- Long queries: one over 450 tokens is split into pieces for embedding, and each chunk keeps its best piece's
+  score. No text is dropped. The embedder itself still refuses text over 512 tokens. This is not in the contract.
+- The rule that `{{VAULT_PHRASE}}` appears only in the restricted document is now in `validateCollection`, which
+  checks the bank's own files. `withDocuments` accepts a planted placeholder, as slots 07 and 09 need.
+- The review also ran the real embedder once, by a script that is not in the repository: 297 searches, no forbidden
+  chunk, no score changed by hidden documents, and `vault-demo` found the restricted document with every method.
 - Default `maxTokens` is 450, as slot 03's reviewer suggested; it is not in the contract.
 
 Still useful from slot 03: `createEmbedder()` caches vectors in `.cache/embeddings/`; with real tokens, 450

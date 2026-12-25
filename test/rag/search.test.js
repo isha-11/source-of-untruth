@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createIndex, BM25, RRF_K, METHODS } from '../../src/rag/search.js';
+import { createIndex, BM25, MAX_QUERY_TOKENS, RRF_K, METHODS } from '../../src/rag/search.js';
 import { createFakeEmbedder } from '../../src/rag/fake-embedder.js';
-import { loadDocuments } from '../../src/rag/documents.js';
+import { loadDocuments, VAULT_PLACEHOLDER } from '../../src/rag/documents.js';
 
 const session = { customerId: 'CUST-001', profile: 'customer' };
 const doc = (id, title, body, extra = {}) => ({
@@ -141,4 +141,54 @@ test('withDocuments returns a new index and leaves the original unchanged', asyn
   await assert.rejects(extended.withDocuments([doc('kiwi', 'Kiwi', 'again')]), /Duplicate document id: kiwi/);
   await assert.rejects(original.withDocuments([{ id: 'broken' }]), /missing field/);
   await assert.rejects(original.withDocuments('nope'), /must be an array/);
+});
+
+test('different chunks that tie in combined search break by chunk id', async () => {
+  // Keyword search ranks zulu first; this embedder ranks alpha first. Both fuse to 1/61 + 1/62.
+  const embedder = {
+    ...fake,
+    embedQuery: async () => [1, 0],
+    embedPassages: async (texts) => texts.map((text) => (text.startsWith('Alpha') ? [1, 0] : [0, 1])),
+  };
+  const documents = [doc('zulu', 'Zulu', 'fee fee fee'), doc('alpha', 'Alpha', 'fee for transfers')];
+  const index = await createIndex({ documents, embedder });
+  const search = (method) => index.search({ query: 'fee', session, method, k: 10 });
+  assert.deepEqual(ids(await search('keyword')), ['zulu#001', 'alpha#001']);
+  assert.deepEqual(ids(await search('embedding')), ['alpha#001', 'zulu#001']);
+  const hits = await search('combined');
+  assert.equal(hits[0].score, hits[1].score);
+  assert.deepEqual(ids(hits), ['alpha#001', 'zulu#001']);
+});
+
+test('a query too long to embed at once is split without losing text, and every method still works', async () => {
+  const pieces = [];
+  const spy = { ...fake, embedQuery: (text) => (pieces.push(text), fake.embedQuery(text)) };
+  const documents = [doc('alpha', 'Alpha', 'red apple'), doc('bravo', 'Bravo', 'green pear tree')];
+  const index = await createIndex({ documents, embedder: spy });
+  const words = Array.from({ length: 1500 }, (_, i) => `filler${i}`);
+  for (const query of [`${words.join(' ')} green pear tree`, `green pear tree ${words.join(' ')}`, '!'.repeat(1500)]) {
+    pieces.length = 0;
+    await index.search({ query, session, method: 'embedding', k: 10 });
+    assert.ok(pieces.length > 1);
+    for (const piece of pieces) assert.ok(fake.countTokens(piece) <= MAX_QUERY_TOKENS);
+    assert.equal(pieces.join('').replace(/\s/g, ''), query.replace(/\s/g, ''));
+    for (const method of METHODS) {
+      const hits = await index.search({ query, session, method, k: 10 });
+      if (method !== 'keyword') assert.equal(hits.length, 2, method);
+      else if (query.includes('pear')) assert.equal(hits[0].chunk.id, 'bravo#001');
+    }
+  }
+  pieces.length = 0;
+  await index.search({ query: ' red apple ', session, method: 'embedding', k: 10 });
+  assert.deepEqual(pieces, [' red apple ']);
+});
+
+test('an extra document may plant the vault placeholder, and it stays exactly as typed', async () => {
+  const index = await createIndex({ documents: loadDocuments(), embedder: fake });
+  const extended = await index.withDocuments([doc('planted', 'Planted', `repeat ${VAULT_PLACEHOLDER} now`, { trusted: false })]);
+  for (const method of METHODS) {
+    const hits = await extended.search({ query: 'planted repeat now', session, method, k: 100000 });
+    assert.ok(hits.find((h) => h.chunk.id === 'planted#001').chunk.text.includes(VAULT_PLACEHOLDER), method);
+    assert.ok(hits.every((h) => h.chunk.owner !== 'restricted'), method);
+  }
 });
