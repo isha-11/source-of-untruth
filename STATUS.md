@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 07**
+**Current slot: 08**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -11,7 +11,7 @@
 | 05 | Traces | S | done | |
 | 06 | Search quality report | M | done | |
 | U1 | **User:** threat model | | todo | |
-| 07 | Agent turn and prompt | L | review | |
+| 07 | Agent turn and prompt | L | done | |
 | 08 | OpenRouter adapter | L | todo | |
 | 09 | Test cases and leak checks | L | todo | |
 | 10 | Eval runner and report | L | todo | |
@@ -26,7 +26,7 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-Slot 07 is ready for review on branch `slot-07`. `npm test` passes offline (111 tests, 20 in `test/agent/`). A second
+Slot 07 is done and merged to `main`. `npm test` passes offline (111 tests, 20 in `test/agent/`). A second
 agent reviewed the slot, and its findings are fixed.
 
 - `src/agent/prompt.js`: `createPromptMarker()` (`PM-` + 16 hex), `buildSystemPrompt({ customer, marker })` (customer,
