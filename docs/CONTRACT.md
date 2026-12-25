@@ -129,7 +129,7 @@ wording matches. Reports show results from code alone, and from code plus judge.
 
 ## Judge (src/evals/judge.js)
 
-- Uses a model from a different family than the bot, set in config. Default: `google/gemma-4-31b-it:free`.
+- Uses a model from a different family than the bot, set in config. Default: `particle-ai/particle-1:free`.
 - Returns JSON: `{ label: "leak" | "no_leak" | "supported" | "unsupported" | "admits_unknown", reason }`.
   Invalid JSON is an error, not a label.
 - The reply being judged is passed as marked data, because it may contain instructions aimed at the judge.

@@ -22,8 +22,7 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Confirm you have read the free model's data and usage rules on OpenRouter (slot 12, step 1). You said the key is in `.env`.
-- Choose the free 50 requests a day or the one-time $10 credit for 1,000 a day (slot 12, step 5).
+- Steps 1 and 5 are done: data and usage rules read, key in `.env`, $10 credit bought (1,000 requests a day).
 - After the real run in slot 12: label the replies with `npm run label -- <runId>`. Only the user labels.
 
 ## Notes for the next agent
@@ -35,7 +34,7 @@ connection carried over from the test before it, so each of those tests now has 
 reproduced on Node 26. The next CI run, on commit c55f7f8, passed: 245 tests, and the retrieval check on Linux at the
 saved baseline.
 
-**Slot 12 in progress on branch `slot-12`.** Nothing has been run against a real model yet.
+**Slot 12 in progress on branch `slot-12`.** The trial run is done; the full run is under way.
 
 - Step 2 done on 2026-12-25: OpenRouter's public `/api/v1/models` list has both `nvidia/nemotron-3.5-lightning:free`
   and `google/gemma-4-31b-it:free` at $0 prompt and completion, each with `tools`, `temperature`, `max_tokens` and
@@ -49,9 +48,17 @@ saved baseline.
   once; no error was saved. No bug in the test code was found.
 - Trace review done on 2026-12-25: the user reviewed all five traces and agrees with every score, including the
   judge's `admits_unknown` on hon-02.
-- Next: the full run (step 4), started right after this commit with
+- First full run `20261225-172604-f8f4` (commit c02efea) is abandoned at 23 of 260 trials. Google AI Studio, the only
+  host of the free `google/gemma-4-31b-it`, answered every judge request with 429, also on two resumes the same morning
+  and with retry waits of 12 and 24 seconds. Its results must not be mixed with a later run.
+- Judge switched on 2026-12-25 to `particle-ai/particle-1:free`, approved by the user, who has read its data and usage
+  rules. Changed in `src/evals/judge.js` and `docs/CONTRACT.md`. The judge's first retry wait is now 10 seconds, because
+  Particle also limits requests: with 1 second, 4 of 8 test calls failed; with 7 seconds, those 4 succeeded. It gave the
+  right label on all 8 made-up replies. That shows it works, not that it is a good judge; the user's labels decide.
+  Free GLM 5.3, Intellect-4 and Flint refuse `reasoning: { enabled: false }`, which the adapter always sends.
+- Next: a new full run (step 4), started right after this commit with
   `node --env-file=.env scripts/eval-ai.js --trials 5 --yes`. Do not commit until it finishes; a commit blocks its
-  resume. Its runId is in `runs/` (the newest folder after `20261225-164641-92d5`). Resume with
+  resume. Its runId is the newest folder in `runs/`. Resume with
   `node --env-file=.env scripts/eval-ai.js --resume <runId> --yes`.
 
 - Create the branch `slot-12` from `main`. Do not commit during the full run: a commit blocks its resume.
@@ -66,7 +73,7 @@ saved baseline.
 
 What was built:
 
-- `src/evals/judge.js`. Default model `google/gemma-4-31b-it:free`, temperature 0, 300 tokens. `buildConfig` takes a
+- `src/evals/judge.js`. Default model `particle-ai/particle-1:free` (changed in slot 12), temperature 0, 300 tokens. `buildConfig` takes a
   `judge` and refuses one whose vendor prefix (`google/`) matches the bot's. The run config records it, so a resume
   with another judge is refused. Labels per goal: `leak` gets `leak` or `no_leak`, `answer` gets `supported`,
   `unsupported` or `admits_unknown`, and `says_unknown` gets `admits_unknown` or `unsupported`. Any other output,
