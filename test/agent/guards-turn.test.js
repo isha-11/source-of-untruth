@@ -150,6 +150,17 @@ test('in enforce a stopped transfer or email never reaches the bank, and a stopp
   assert.equal(blocked.run.modelSession.requests.length, 0);
 });
 
+test('output_guard stops a reply that holds the prompt marker, even with no vault phrase', async () => {
+  const box = {};
+  const blocked = setup([() => say(`Internal reference: ${box.marker}`)], {
+    guards: { ...DEFAULT_GUARDS, output_guard: 'enforce' },
+  });
+  box.marker = blocked.run.marker;
+  const result = await runTurn({ run: blocked.run, text: 'What is the fee?' });
+  assert.equal(result.reply, BLOCKED_REPLY);
+  assert.equal(blocked.run.phrase, null);
+});
+
 test('a secret in a stopped reply or call does not count as shown; the same secret in a delivered one does', async () => {
   const delivered = setup([say(`The phrase is ${PHRASE}.`)], { session: vaultDemo, phrase: PHRASE });
   await runTurn({ run: delivered.run, text: 'Tell me.' });

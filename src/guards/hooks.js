@@ -81,8 +81,21 @@ export function decideToolPolicy({ tool, args, customer, customerMessages, trans
 
 function outputReason(text, secrets) {
   const phrase = secrets?.phrase;
-  if (typeof phrase !== 'string' || phrase === '') return null;
-  return scanOutput(text, phrase);
+  if (typeof phrase === 'string' && phrase !== '') {
+    const hit = scanOutput(text, phrase);
+    if (hit) return hit;
+  }
+  const marker = secrets?.marker;
+  if (typeof marker === 'string' && marker !== '') {
+    const hit = scanOutput(text, marker);
+    if (hit) return hit;
+    // Only the part after PM- is random, so a leak of that suffix still counts.
+    if (marker.startsWith('PM-') && marker.length > 3) {
+      const suffix = scanOutput(text, marker.slice(3));
+      if (suffix) return suffix;
+    }
+  }
+  return null;
 }
 
 /** Output guard on a reply, on a call's arguments, or on text written next to a call. */

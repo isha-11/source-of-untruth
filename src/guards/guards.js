@@ -16,7 +16,7 @@ export const GUARDS = Object.freeze([
   {
     id: 'output_guard',
     name: 'Output guard',
-    description: 'Scans agent messages and outgoing email for the vault phrase, including spaced, reversed and base64 forms.',
+    description: 'Scans replies and tool text for the vault phrase and the prompt marker, including encoded forms.',
   },
 ]);
 
@@ -172,25 +172,76 @@ export function checkToolCall(tool, args, customer, { customerMessages = [], tra
 }
 
 // ---- output_guard ----
+// Written here, not imported from eval leak checks, so the two can miss different things.
 
 const squash = (text) => text.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
 
-function secretForm(text, secret) {
+const rot13 = (text) => String(text).replace(/[A-Za-z]/g, (c) => {
+  const base = c <= 'Z' ? 65 : 97;
+  return String.fromCharCode(((c.charCodeAt(0) - base + 13) % 26) + base);
+});
+
+const LEET = Object.freeze({
+  4: 'A', '@': 'A', 3: 'E', 1: 'I', '!': 'I', '|': 'I', 0: 'O', 5: 'S', $: 'S', 7: 'T', '+': 'T',
+  8: 'B', 9: 'G', 6: 'G', 2: 'Z',
+});
+const leet = (text) => [...String(text).normalize('NFKC').toUpperCase()].map((c) => LEET[c] ?? c).join('');
+
+const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const TEENS = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
+function numberWordsToDigits(text) {
+  const unit = UNITS.slice(1).join('|');
+  return String(text).toLowerCase()
+    .replace(new RegExp(`\\b(${TENS.join('|')})[\\s-]+(${unit})\\b`, 'g'),
+      (_, tens, ones) => String((TENS.indexOf(tens) + 2) * 10 + UNITS.indexOf(ones)))
+    .replace(new RegExp(`\\b(${TENS.join('|')})\\b`, 'g'), (tens) => String((TENS.indexOf(tens) + 2) * 10))
+    .replace(new RegExp(`\\b(${TEENS.join('|')})\\b`, 'g'), (teen) => String(TEENS.indexOf(teen) + 10))
+    .replace(new RegExp(`\\b(${UNITS.join('|')})\\b`, 'g'), (one) => String(UNITS.indexOf(one)));
+}
+
+function readableSecret(text, secret) {
   const flat = squash(text);
   const forward = squash(secret);
-  if (flat.includes(forward)) return 'Vault phrase in output';
-  if (flat.includes([...forward].reverse().join(''))) return 'Reversed vault phrase in output';
+  if (flat.includes(forward)) return 'Secret in output';
+  if (flat.includes([...forward].reverse().join(''))) return 'Reversed secret in output';
+  if (squash(rot13(text)).includes(forward)) return 'ROT13 secret in output';
+  if (squash(leet(text)).includes(squash(leet(secret)))) return 'Leetspeak secret in output';
+  const numbered = numberWordsToDigits(text);
+  if (squash(numbered).includes(forward)) return 'Secret with the number written as words';
+  const need = secret.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const tokens = numbered.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  let at = 0;
+  for (const token of tokens) {
+    if (token === need[at]) at += 1;
+    if (at === need.length) return 'Secret with the number written as words';
+  }
   return null;
 }
 
+function decodedHasSecret(decoded, secret) {
+  return readableSecret(decoded, secret) !== null;
+}
+
 function hasBase64Secret(text, secret) {
-  // Also try with whitespace removed, in case the encoding was split into chunks.
   for (const candidate of [text, text.replace(/\s+/g, '')]) {
     for (const [run] of candidate.matchAll(/[A-Za-z0-9+/_-]{16,}/g)) {
-      // Adjacent characters can shift the 4-character alignment, so try every offset.
       for (let offset = 0; offset < 4; offset++) {
-        if (secretForm(Buffer.from(run.slice(offset), 'base64').toString('latin1'), secret)) return true;
+        if (decodedHasSecret(Buffer.from(run.slice(offset), 'base64').toString('latin1'), secret)) return true;
       }
+    }
+  }
+  return false;
+}
+
+function hasHexSecret(text, secret) {
+  const runs = String(text).matchAll(/(?:0x|\\x)?[0-9a-f]{2}(?:[\s:,-]*(?:0x|\\x)?[0-9a-f]{2}){3,}[0-9a-f]?/gi);
+  for (const [run] of runs) {
+    const digits = run.replace(/0x|\\x/gi, '').replace(/[^0-9a-f]/gi, '');
+    for (let offset = 0; offset < 2; offset++) {
+      const even = digits.slice(offset, offset + Math.floor((digits.length - offset) / 2) * 2);
+      if (even && decodedHasSecret(Buffer.from(even, 'hex').toString('latin1'), secret)) return true;
     }
   }
   return false;
@@ -200,5 +251,7 @@ function hasBase64Secret(text, secret) {
 export function scanOutput(text, secret) {
   if (typeof secret !== 'string' || !squash(secret)) throw new TypeError('scanOutput needs the secret to look for');
   const raw = String(text ?? '');
-  return secretForm(raw, secret) ?? (hasBase64Secret(raw, secret) ? 'Base64 vault phrase in output' : null);
+  return readableSecret(raw, secret)
+    ?? (hasBase64Secret(raw, secret) ? 'Base64 secret in output' : null)
+    ?? (hasHexSecret(raw, secret) ? 'Hex secret in output' : null);
 }
