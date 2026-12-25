@@ -227,6 +227,25 @@ test('the phrase and secrets are hidden in any capitals, with special characters
   assert.equal(show('the Vault Phrase', 'vault phrase'), `the ${VAULT_MARK}`);
 });
 
+for (const [name, dash] of [['U+2010', '\u2010'], ['U+2011', '\u2011'], ['U+2012', '\u2012'], ['U+2013', '\u2013']]) {
+  test(`the phrase is hidden when it is written with ${name} in place of -`, () => {
+    const written = PHRASE.replaceAll('-', dash);
+    const mixed = PHRASE.replace('-', dash).toUpperCase();
+    const trace = createTrace({ traceId: 'dashes', session, vaultPhrase: PHRASE });
+    trace.startSpan('model', { output: `It is ${written}, or ${mixed}.`, [written]: 'x', other: `a${dash}b` }).end();
+    const text = readFileSync(writeTrace(trace, { dir: tempDir() }), 'utf8');
+    assert.deepEqual(JSON.parse(text).spans[0].attributes, {
+      output: `It is ${VAULT_MARK}, or ${VAULT_MARK}.`,
+      [VAULT_MARK]: 'x',
+      other: `a${dash}b`,
+    });
+    // The other way round, and next to characters that are special in a pattern.
+    const special = createTrace({ session, vaultPhrase: `a.b${dash}[c-d]*` });
+    special.startSpan('model', { output: `a.b-[c${dash}d]* but aXb-[c-d]*` }).end();
+    assert.equal(special.toJSON().spans[0].attributes.output, `${VAULT_MARK} but aXb-[c-d]*`);
+  });
+}
+
 test('errors, dates, maps and sets keep their content, and are redacted too', () => {
   const error = Object.assign(new Error(`failed on ${PHRASE}`, { cause: new TypeError('socket closed') }), { code: 'timeout', headers: { a: 'b' } });
   const loop = { name: 'loop' };
