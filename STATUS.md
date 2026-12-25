@@ -1,13 +1,13 @@
 # Status
 
-**Current slot: 04**
+**Current slot: 05**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
 | 01 | Bank documents | M | done | |
 | 02 | Search questions | S | done | |
 | 03 | Chunking and embeddings | M | done | |
-| 04 | Search and access control | L | review | |
+| 04 | Search and access control | L | done | |
 | 05 | Traces | S | todo | |
 | 06 | Search quality report | M | todo | |
 | U1 | **User:** threat model | | todo | |
@@ -26,7 +26,7 @@ Nothing yet.
 
 ## Notes for the next agent
 
-Slot 04 has had its second opinion, and the review's three points are fixed. `npm test` passes offline (72 tests).
+Slot 04 is done and merged to `main`. It has had its second opinion, and the review's three points are fixed. `npm test` passes offline (72 tests).
 
 - `src/rag/access.js`: `allowedOwners(session)` and `checkSession(session)`. An unknown customer or profile, or a
   session that is not an object, throws; access fails closed. Only `customerId` and `profile` are read, so extra
