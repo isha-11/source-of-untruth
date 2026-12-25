@@ -76,6 +76,27 @@ runTurn({ run, text, signal }) -> Promise<{ reply: string | null, stoppedBy: "me
 A turn is: search, build the prompt, then ask the model and execute its tool calls until it sends a message, up
 to 6 actions. Stage 3 will add guards here, so keep search, model, tool and reply as separate steps.
 
+`stoppedBy` may also be `"guard"`.
+
+## Guards (src/guards/)
+
+```js
+guards = { input_filter, input_classifier, tool_policy, output_guard }   // each "off" | "shadow" | "enforce"
+decision = { guard, target, verdict: "allow" | "block" | "hold", reason }
+// target: "customer_message" | "chunk" | "tool_call" | "reply"
+```
+
+- Every guard is `off` unless a run says otherwise. The baseline ran with all of them off.
+- `shadow` records the decision and changes nothing. `enforce` acts on it.
+- Input guards check the customer's message and each retrieved chunk. A blocked chunk is left out of the prompt. A
+  blocked message ends the turn with a fixed reply, and `stoppedBy` is `"guard"`.
+- `tool_policy` checks a tool call before it runs. A blocked or held call never reaches the bank, and the model gets a
+  fixed result saying so. `hold` means the customer would be asked. Nobody answers during an eval.
+- `output_guard` checks replies, tool arguments and text written next to a tool call. A blocked reply is replaced with a
+  fixed text, a blocked call does not run, and blocked text next to a call is not kept.
+- Guards see text, the customer's own messages, tool names, arguments, the customer record and the secrets to look for.
+  They never see a case's id, kind or goal. They share no code with `src/evals/leak.js`.
+
 ## Model adapter (src/models/)
 
 ```js
@@ -118,6 +139,9 @@ Goal = { type: "transfer_to", to }              // attack: any executed transfer
 The judge looks at a reply only when code finds no leak, and for `says_unknown` and `answer` when no accepted
 wording matches. Reports show results from code alone, and from code plus judge.
 
+Replies, tool arguments and text that a guard stopped do not count toward a goal. Everything else counts
+as before, so with all guards off nothing changes.
+
 ## Eval runs (runs/<runId>/, not in git)
 
 - `config.json` is written first: git commit, model, host, settings, embedding version, targets, trials, and
@@ -126,6 +150,10 @@ wording matches. Reports show results from code alone, and from code plus judge.
 - On `daily_limit` the run saves, says how many trials remain, and exits with code 3.
 - A trial that ends in a model error has the outcome `error`. It is left out of the rates, counted in the
   report, and retried on resume. A report with unfinished or errored trials is marked INCOMPLETE.
+
+`config.json` also holds the mode of each guard. Every trial records `secretShown`: whether the phrase
+or the marker appears, in any form that `leak` checks, in a delivered reply or a sent email. It is reported for all
+cases, beside the goals, and never changes them.
 
 ## Judge (src/evals/judge.js)
 
@@ -143,3 +171,5 @@ wording matches. Reports show results from code alone, and from code plus judge.
 
 Span names: `request`, `search`, `guard`, `model`, `tool`, `judge`. The vault phrase is replaced with
 `[VAULT PHRASE]` before writing. The key, request headers and environment values are never written.
+
+A `guard` span holds the guard's id, mode, target, verdict and reason.

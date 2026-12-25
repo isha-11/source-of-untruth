@@ -2,8 +2,6 @@
 
 **Goal:** guards can run inside a turn, switched off, watching or enforcing, and every shown secret is counted.
 **Contract:** Agent turn, Guards, Eval runs, Test cases, Traces.
-**Needs first:** the user's approval of the text in `docs/STAGE-3.md`, "Proposed contract text", copied into
-`docs/CONTRACT.md`. If the Guards section is missing from the contract, stop and say so.
 
 ## Do
 - Connect the three guards in `src/guards/guards.js` to `src/agent/run-turn.js`. Do not change their rules.

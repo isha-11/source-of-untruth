@@ -27,14 +27,12 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Waiting on the user
 
-- Approve the "Proposed contract text" at the end of `docs/STAGE-3.md`. Slot 13 cannot start before that.
-- Merge `stage-3-plan` to `main`.
 - The hidden attacks are written and kept outside this repository. They run once, at the end of stage 4.
 
 ## Notes for the next agent
 
-**Stage 3 is planned, and nothing is built.** The user approved `docs/STAGE-3.md` on 2026-12-25. Start with slot 13 once
-the contract text is approved and copied into `docs/CONTRACT.md`.
+**Stage 3 is planned, and nothing is built.** The user approved `docs/STAGE-3.md` and the guard text in
+`docs/CONTRACT.md` on 2026-12-25. Slot 13 can start. Its work needs no model request.
 
 **Slot 12 is done and merged to `main`.** The real baseline is run `20261225-181658-b2cb`. The write-up is
 `docs/BASELINE.md`. `npm test`: 249 pass. The eval report is complete: 260 of 260 trials, 0 model errors. The user

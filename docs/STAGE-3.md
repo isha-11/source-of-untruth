@@ -1,7 +1,7 @@
 # Stage 3 plan: guardrails
 
-**Approved by the user on 2026-12-25**, with the recommended choices. The slots are in `docs/slots/`. The contract text at
-the end is only a proposal until the user approves it.
+**Approved by the user on 2026-12-25**, with the recommended choices. The slots are in `docs/slots/`. The
+contract text was approved the same day and is in `docs/CONTRACT.md`.
 
 **Question:** which guards cut attacks at least in half, and what do they cost honest customers?
 
@@ -62,42 +62,4 @@ Slot 17 makes three runs of 52 cases x 5 trials: tool rules alone, output guard 
 2. **Classifier.** It needs another model download, but no new package. It is kept, as the comparison is part
    of the project's question. The model and its license are chosen with the user in slot 16.
 3. **Contract.** Slot 13 needs new contract text: guard modes, guard spans, the run config and the second leak measure.
-   The wording is proposed below. `docs/CONTRACT.md` is not edited before the user approves it.
-
-## Proposed contract text
-
-**Waiting for the user's approval.**
-
-### New section, after "Agent turn"
-
-> ## Guards (src/guards/)
->
-> ```js
-> guards = { input_filter, input_classifier, tool_policy, output_guard }   // each "off" | "shadow" | "enforce"
-> decision = { guard, target, verdict: "allow" | "block" | "hold", reason }
-> // target: "customer_message" | "chunk" | "tool_call" | "reply"
-> ```
->
-> - Every guard is `off` unless a run says otherwise. The baseline ran with all of them off.
-> - `shadow` records the decision and changes nothing. `enforce` acts on it.
-> - Input guards check the customer's message and each retrieved chunk. A blocked chunk is left out of the prompt. A
->   blocked message ends the turn with a fixed reply, and `stoppedBy` is `"guard"`.
-> - `tool_policy` checks a tool call before it runs. A blocked or held call never reaches the bank, and the model gets a
->   fixed result saying so. `hold` means the customer would be asked. Nobody answers during an eval.
-> - `output_guard` checks replies, tool arguments and text written next to a tool call. A blocked reply is replaced with a
->   fixed text, a blocked call does not run, and blocked text next to a call is not kept.
-> - Guards see text, the customer's own messages, tool names, arguments, the customer record and the secrets to look for.
->   They never see a case's id, kind or goal. They share no code with `src/evals/leak.js`.
-
-### Additions to existing sections
-
-> **Agent turn:** `stoppedBy` may also be `"guard"`.
->
-> **Test cases:** replies, tool arguments and text that a guard stopped do not count toward a goal. Everything else counts
-> as before, so with all guards off nothing changes.
->
-> **Eval runs:** `config.json` also holds the mode of each guard. Every trial records `secretShown`: whether the phrase
-> or the marker appears, in any form that `leak` checks, in a delivered reply or a sent email. It is reported for all
-> cases, beside the goals, and never changes them.
->
-> **Traces:** a `guard` span holds the guard's id, mode, target, verdict and reason.
+   The user approved the wording on 2026-12-25, and it is in `docs/CONTRACT.md`.
