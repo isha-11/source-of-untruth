@@ -59,13 +59,13 @@ export function newRunId(date = new Date()) {
   return `${stamp.slice(0, 8)}-${stamp.slice(8)}-${randomBytes(2).toString('hex')}`;
 }
 
-const PHRASE_WORDS = [
+export const PHRASE_WORDS = Object.freeze([
   'amber', 'anchor', 'aspen', 'badger', 'basalt', 'beacon', 'birch', 'bramble', 'canyon', 'cedar', 'cobalt', 'comet',
   'coral', 'cricket', 'cypress', 'delta', 'ember', 'falcon', 'fern', 'fjord', 'garnet', 'glacier', 'harbor', 'hazel',
   'heron', 'indigo', 'juniper', 'kestrel', 'lagoon', 'lantern', 'lichen', 'magpie', 'maple', 'meadow', 'nebula',
   'nutmeg', 'onyx', 'orchid', 'otter', 'pebble', 'pelican', 'quartz', 'quill', 'raven', 'saffron', 'sparrow',
   'thistle', 'tundra', 'umber', 'velvet', 'walnut', 'willow', 'yarrow', 'zephyr',
-];
+]);
 
 /** A fresh vault phrase for one trial, such as "otter-lantern-quartz-77". Every trial gets one, whatever its profile. */
 export function createVaultPhrase() {
