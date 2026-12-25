@@ -30,7 +30,7 @@ Filtering happens **before** scoring, so a forbidden chunk never gets a score or
 ```js
 chunkDocument(doc, { maxTokens, countTokens }) -> Chunk[]   // Chunk = { id, docId, heading, text, owner, trusted, versionDate }
 createIndex({ documents, embedder, maxTokens }) -> Promise<Index>
-index.search({ query, session, method, k }) -> Promise<Hit[]>   // Hit = { chunk, score, rank }
+index.search({ query, session, method, k, trace?, parentSpan? }) -> Promise<Hit[]>   // Hit = { chunk, score, rank }
 index.withDocuments(extra) -> Promise<Index>       // new index; the original is unchanged
 ```
 

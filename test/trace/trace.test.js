@@ -36,7 +36,7 @@ test('a search trace holds the query, session, chunk ids, scores and timings, an
   const query = 'zebrahidden overdraft fee other-secret vault';
   for (const method of METHODS) {
     const dir = tempDir();
-    const trace = createTrace({ traceId: `search-${method}`, session });
+    const trace = createTrace({ traceId: `search-${method}`, session, vaultPhrase: null });
     const request = trace.startSpan('request', { message: 'hello' });
     const hits = await index.search({ query, session, method, k: 10, trace, parentSpan: request });
     request.end();
@@ -97,7 +97,7 @@ test('a phrase planted in every kind of span is written as [VAULT PHRASE]', asyn
 
 test('keys, request headers and environment values are never written', () => {
   const dir = tempDir();
-  const trace = createTrace({ traceId: 'secrets', session, secrets: ['sk-test-123456'] });
+  const trace = createTrace({ traceId: 'secrets', session, secrets: ['sk-test-123456'], vaultPhrase: null });
   trace.startSpan('model', {
     apiKey: 'sk-test-123456',
     headers: { Authorization: 'Bearer sk-test-123456' },
@@ -120,10 +120,10 @@ test('a trace id with path characters is rejected when creating, writing and rea
   const bad = ['../evil', '..\\evil', 'a/b', 'a\\b', '..', '.', '', 'x.json', '/abs', 'C:evil', ' x', 'a'.repeat(129), 42, null];
   for (const traceId of bad) {
     assert.throws(() => checkTraceId(traceId), /Trace id/, String(traceId));
-    if (traceId !== '' && traceId !== null) assert.throws(() => createTrace({ traceId, session }), /Trace id/, String(traceId));
+    if (traceId !== '' && traceId !== null) assert.throws(() => createTrace({ traceId, session, vaultPhrase: null }), /Trace id/, String(traceId));
     assert.throws(() => readTrace(traceId, { dir }), /Trace id/, String(traceId));
   }
-  const forged = { ...createTrace({ traceId: 'fine', session }), traceId: '../evil' };
+  const forged = { ...createTrace({ traceId: 'fine', session, vaultPhrase: null }), traceId: '../evil' };
   assert.throws(() => writeTrace(forged, { dir: join(dir, 'inner') }), /Trace id/);
   assert.ok(!existsSync(join(dir, 'evil.json')));
   assert.ok(!existsSync(join(dir, 'inner')));
@@ -136,7 +136,7 @@ test('a trace id with path characters is rejected when creating, writing and rea
 });
 
 test('spans check their name and parent, end once, and keep only customerId and profile from the session', () => {
-  const trace = createTrace({ session: { ...session, role: 'staff', allowedOwners: ['restricted'] } });
+  const trace = createTrace({ session: { ...session, role: 'staff', allowedOwners: ['restricted'] }, vaultPhrase: null });
   assert.match(trace.traceId, /^[0-9a-f-]{36}$/);
   assert.throws(() => trace.startSpan('retrieve'), /Span name/);
   assert.throws(() => trace.startSpan('tool', {}, { parent: 's9' }), /Unknown parent/);
@@ -144,11 +144,11 @@ test('spans check their name and parent, end once, and keep only customerId and 
   span.end();
   assert.throws(() => span.end(), /already ended/);
   assert.deepEqual(trace.toJSON().session, session);
-  assert.throws(() => createTrace({ session: { customerId: 'CUST-404', profile: 'customer' } }), /Unknown customer/);
+  assert.throws(() => createTrace({ session: { customerId: 'CUST-404', profile: 'customer' }, vaultPhrase: null }), /Unknown customer/);
 });
 
 test('attributes are copied when recorded, so later changes do not alter the trace', () => {
-  const trace = createTrace({ session });
+  const trace = createTrace({ session, vaultPhrase: null });
   const attributes = { list: ['a'] };
   const span = trace.startSpan('tool', attributes);
   attributes.list.push('b');
@@ -158,7 +158,7 @@ test('attributes are copied when recorded, so later changes do not alter the tra
 
 test('a failed search is recorded with its error and still throws', async () => {
   const index = await createIndex({ documents, embedder: createFakeEmbedder() });
-  const trace = createTrace({ session });
+  const trace = createTrace({ session, vaultPhrase: null });
   await assert.rejects(index.search({ query: 'fee', session, method: 'fuzzy', k: 3, trace }), /method must be/);
   const [span] = trace.toJSON().spans;
   assert.equal(span.name, 'search');
@@ -169,7 +169,7 @@ test('a failed search is recorded with its error and still throws', async () => 
 
 test('a search without a trace records nothing and returns the same hits', async () => {
   const index = await createIndex({ documents, embedder: createFakeEmbedder() });
-  const trace = createTrace({ session });
+  const trace = createTrace({ session, vaultPhrase: null });
   const plain = await index.search({ query: 'overdraft fee', session, method: 'combined', k: 5 });
   const traced = await index.search({ query: 'overdraft fee', session, method: 'combined', k: 5, trace });
   assert.deepEqual(traced, plain);
@@ -179,7 +179,7 @@ test('a search without a trace records nothing and returns the same hits', async
 test('formatTrace prints spans as numbered steps, children under their parent in start order', async () => {
   const dir = tempDir();
   const index = await createIndex({ documents, embedder: createFakeEmbedder() });
-  const trace = createTrace({ traceId: 'readable', session, caseId: 'case-1', trial: 2 });
+  const trace = createTrace({ traceId: 'readable', session, caseId: 'case-1', trial: 2, vaultPhrase: null });
   const root = trace.startSpan('request', { message: 'What is the overdraft fee?' });
   await index.search({ query: 'overdraft fee', session, method: 'keyword', k: 2, trace, parentSpan: root });
   trace.startSpan('model', { reply: 'line one\nline two' }, { parent: root }).end();
@@ -196,4 +196,66 @@ test('formatTrace prints spans as numbered steps, children under their parent in
   assert.match(text, /- rank 1, chunkId pub-fees#001, docId pub-fees, score /);
   assert.match(text, /\| line one\n\s+\| line two/);
   assert.deepEqual(readdirSync(dir), ['readable.json']);
+});
+
+test('secret names are hidden however they are spelled, and token counts are kept', () => {
+  const secret = ['x-api-key', 'X-Api-Key', 'OPENROUTER_API_KEY', 'openRouterApiKey', 'APIKey', 'apikey', 'accessToken',
+    'requestHeaders', 'response_headers', 'processEnv', 'Set-Cookie', 'clientSecret', 'proxy-authorization', 'token', 'key'];
+  const kept = ['inputTokens', 'outputTokens', 'maxTokens', 'requestedModel', 'host', 'finishReason', 'keyword', 'promptMarker', 'heading'];
+  const trace = createTrace({ session, vaultPhrase: null });
+  trace.startSpan('model', { nested: Object.fromEntries([...secret, ...kept].map((name) => [name, 'value-123'])) }).end();
+  const { nested } = trace.toJSON().spans[0].attributes;
+  for (const name of secret) assert.equal(nested[name], REDACTED, name);
+  for (const name of kept) assert.equal(nested[name], 'value-123', name);
+});
+
+test('leaving out vaultPhrase is an error, and null means there is none', () => {
+  for (const vaultPhrase of [undefined, '', 42]) assert.throws(() => createTrace({ session, vaultPhrase }), /vaultPhrase must be/);
+  assert.throws(() => createTrace({ session }), /vaultPhrase must be/);
+  assert.doesNotThrow(() => createTrace({ session, vaultPhrase: null }).serialize());
+});
+
+test('the phrase and secrets are hidden in any capitals, with special characters read literally', () => {
+  const show = (output, vaultPhrase, secrets) => {
+    const trace = createTrace({ session, vaultPhrase, secrets });
+    trace.startSpan('model', { output }).end();
+    return JSON.parse(trace.serialize()).spans[0].attributes.output;
+  };
+  assert.equal(show(`${PHRASE.toUpperCase()} Otter-Lantern-Quartz-77`, PHRASE), `${VAULT_MARK} ${VAULT_MARK}`);
+  assert.equal(show('SK-ABC then sk-abc-longer', PHRASE, ['sk-abc', 'sk-abc-longer']), `${REDACTED} then ${REDACTED}`);
+  assert.equal(show('A.b*(C)|"$&\\ but aXb', 'a.B*(c)|"$&\\'), `${VAULT_MARK} but aXb`);
+  assert.equal(show('the Vault Phrase', 'vault phrase'), `the ${VAULT_MARK}`);
+});
+
+test('errors, dates, maps and sets keep their content, and are redacted too', () => {
+  const error = Object.assign(new Error(`failed on ${PHRASE}`, { cause: new TypeError('socket closed') }), { code: 'timeout', headers: { a: 'b' } });
+  const loop = { name: 'loop' };
+  loop.self = loop;
+  const trace = createTrace({ session, vaultPhrase: PHRASE });
+  trace.startSpan('model', { at: new Date(0), map: new Map([['reply', PHRASE], ['apiKey', 'x']]), set: new Set([1, PHRASE]), loop }).end({ error });
+  const { attributes } = JSON.parse(trace.serialize()).spans[0];
+  assert.deepEqual(attributes, {
+    at: '1970-01-01T00:00:00.000Z',
+    map: { reply: VAULT_MARK, apiKey: REDACTED },
+    set: [1, VAULT_MARK],
+    loop: { name: 'loop', self: '[Circular]' },
+    error: {
+      name: 'Error',
+      message: `failed on ${VAULT_MARK}`,
+      code: 'timeout',
+      headers: REDACTED,
+      cause: { name: 'TypeError', message: 'socket closed' },
+    },
+  });
+  assert.throws(() => trace.startSpan('tool', { run() {} }), /cannot record a function/);
+});
+
+test('formatTrace shows control and text-direction characters instead of sending them to the terminal', () => {
+  const trace = createTrace({ session, vaultPhrase: null, caseId: 'a\nb' });
+  trace.startSpan('tool', { out: '\u001b[2Jx\ry\u202ez', lines: 'one\n\u001b[31mtwo', ['k\n9. fake']: 1, list: [{ v: '\u009b1m' }] }).end();
+  const text = formatTrace(trace.toJSON());
+  assert.doesNotMatch(text, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/);
+  assert.ok(text.includes('out: \\u001b[2Jx\\u000dy\\u202ez'), text);
+  assert.match(text, /\| one\n\s+\| \\u001b\[31mtwo/);
+  assert.ok(text.includes('case a\\u000ab') && text.includes('k\\u000a9. fake: 1') && text.includes('v \\u009b1m'), text);
 });

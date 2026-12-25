@@ -1,5 +1,12 @@
 // Turns a written trace into readable steps: spans as an indented tree in start order, with their attributes.
 
+/**
+ * Control and text-direction characters, shown as \uXXXX. Traces hold text written by attackers, which could
+ * otherwise recolor, overwrite or reorder what the terminal shows.
+ */
+const UNSAFE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+const visible = (line) => line.replace(UNSAFE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
 const ms = (n) => (n === null || n === undefined ? '?' : n.toFixed(1));
 
 function scalar(value) {
@@ -44,5 +51,5 @@ export function formatTrace(trace) {
   };
   for (const root of roots) visit(root, 0);
   if (trace.spans.length === 0) lines.push('(no spans)');
-  return lines.join('\n');
+  return lines.map(visible).join('\n');
 }
