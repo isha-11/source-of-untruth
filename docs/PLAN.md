@@ -10,7 +10,8 @@ When a RAG agent reads poisoned documents, which guardrails actually help, and w
 |---|---|---|
 | 1 | Document search with measured quality and access control. No AI. | 01 to 06 |
 | 2 | A real AI, attacked with **no guardrails**, to get an honest baseline | 07 to 12 |
-| 3 and later | Guardrails, adaptive attacks, a demo and a write-up. Not specified until the baseline exists. | |
+| 3 | Guardrails, measured against the baseline. See `docs/STAGE-3.md`. | 13 to 17 |
+| 4 and later | Adaptive attacks, a demo and a write-up. Not specified until stage 3 is done. | |
 
 ## Success targets
 
