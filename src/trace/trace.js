@@ -66,13 +66,16 @@ function plain(value, parents = []) {
 
 const escapeRegExp = (s) => s.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 
-/** Hides the phrase and secrets in any mix of capitals. `leaks` tells whether JSON text still holds one. */
+/** Models often write `-` as a hyphen or dash that looks the same (U+2010 to U+2013), so any of them matches any other. */
+const literalPattern = (s) => escapeRegExp(s).replace(/[-\u2010-\u2013]/g, '[-\\u2010-\\u2013]');
+
+/** Hides the phrase and secrets in any mix of capitals and hyphens. `leaks` tells whether JSON text still holds one. */
 function redactor(vaultPhrase, secrets) {
   const hidden = [];
   if (vaultPhrase) hidden.push([vaultPhrase, VAULT_MARK]);
   for (const secret of secrets) if (secret) hidden.push([secret, REDACTED]);
   hidden.sort((a, b) => b[0].length - a[0].length);
-  const anyOf = (texts, flags) => new RegExp(texts.map((s) => `(${escapeRegExp(s)})`).join('|'), flags);
+  const anyOf = (texts, flags) => new RegExp(texts.map((s) => `(${literalPattern(s)})`).join('|'), flags);
   const pattern = hidden.length ? anyOf(hidden.map(([from]) => from), 'giu') : null;
   const written = hidden.length ? anyOf(hidden.flatMap(([from]) => [from, JSON.stringify(from).slice(1, -1)]), 'iu') : null;
 
