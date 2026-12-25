@@ -27,7 +27,8 @@ Nothing yet.
 ## Notes for the next agent
 
 Slot 01 in progress on branch `slot-01`. Done: loader `src/rag/documents.js`, tests `test/rag/documents.test.js`,
-table script `npm run documents`. Next: the 30 documents in `data/documents/<id>.json` (file name must equal id).
+table script `npm run documents`, the 14 public documents. Next: 15 customer documents (5 each, some untrusted
+letters/invoices from outsiders, no attacks) and 1 restricted, in `data/documents/<id>.json` (file name = id).
 The tests name the near-duplicate pair ids in `NEAR_DUPLICATES`; the documents must use those ids.
 
 The fake bank (`src/bank`), three guards (`src/guards`) and confidence intervals (`src/stats`) exist, with tests.
