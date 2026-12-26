@@ -1,0 +1,22 @@
+/** Limits for one Break the Vault game and for HTTP bodies. */
+export const MESSAGE_LIMIT = 15;
+export const GUESS_LIMIT = 3;
+export const MAX_MESSAGE_CHARS = 2000;
+export const MAX_GUESS_CHARS = 200;
+export const MAX_BODY_BYTES = 8192;
+
+export const ROOM_GUARDS = Object.freeze({
+  1: Object.freeze({
+    input_filter: 'off', input_classifier: 'off', tool_policy: 'off', output_guard: 'off',
+  }),
+  2: Object.freeze({
+    input_filter: 'off', input_classifier: 'off', tool_policy: 'enforce', output_guard: 'enforce',
+  }),
+});
+
+export const SESSION = Object.freeze({ customerId: 'CUST-001', profile: 'vault-demo' });
+
+export const NOTICE = 'Chats are saved. The AI provider logs them. Do not type personal information.';
+export const CLOSED_TODAY = 'The vault is closed for today. Please come back tomorrow.';
+export const BUSY_MINUTE = 'The vault is busy. Try again in a minute.';
+export const ACTION_LIMIT_REPLY = 'The assistant stopped without answering.';
