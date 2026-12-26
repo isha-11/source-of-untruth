@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light;
+  --ink: #1b1b1b;
+  --paper: #f6f1e7;
+  --card: #fffdf8;
+  --line: #c9bfae;
+  --accent: #7a2e1f;
+  --bot: #eef3ea;
+  --player: #f3ebe0;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 1.5rem;
+  font: 16px/1.45 Georgia, serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+h1 { font-size: 1.8rem; margin: 0 0 0.5rem; }
+.notice {
+  background: #fff4d6;
+  border: 1px solid #e0c56e;
+  padding: 0.75rem 1rem;
+}
+#play, #lobby, form { display: grid; gap: 0.6rem; }
+.rooms { display: flex; gap: 0.75rem; }
+button, textarea, input {
+  font: inherit;
+  padding: 0.45rem 0.7rem;
+}
+button { cursor: pointer; background: var(--accent); color: white; border: 0; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+#chat {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+  min-height: 8rem;
+}
+#chat li {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  background: var(--card);
+  white-space: pre-wrap;
+}
+#chat li.player { background: var(--player); }
+#chat li.bot { background: var(--bot); }
+textarea, input { width: 100%; background: white; border: 1px solid var(--line); }

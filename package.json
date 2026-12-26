@@ -19,7 +19,10 @@
     "label": "node scripts/label.js",
     "eval:judge": "node scripts/eval-judge.js",
     "eval:replay": "node scripts/eval-replay.js",
-    "eval:classifier": "node scripts/eval-classifier.js"
+    "eval:classifier": "node scripts/eval-classifier.js",
+    "vault": "node scripts/vault.js",
+    "vault:report": "node scripts/vault-report.js",
+    "vault:review": "node scripts/vault-review.js"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2"
