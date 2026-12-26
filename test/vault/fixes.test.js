@@ -143,10 +143,12 @@ test('a room other than 1 or 2 returns 400', async () => {
 });
 
 test('the page disables room buttons while a reply is pending and ignores a stale game id', () => {
-  const script = readFileSync(new URL('../../src/vault/public/app.js', import.meta.url), 'utf8');
-  assert.match(script, /setRoomButtons\(on\)/);
-  assert.match(script, /state\.id !== currentId/);
-  assert.match(script, /message\.focus\(\)/);
+  const view = readFileSync(new URL('../../src/vault/public/view.js', import.meta.url), 'utf8');
+  const game = readFileSync(new URL('../../src/vault/public/game.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../../src/vault/public/app.js', import.meta.url), 'utf8');
+  assert.match(view, /setRoomButtons\(busy\)/);
+  assert.match(game, /state\.id !== currentId/);
+  assert.match(app, /focusMessage\(\)/);
 });
 
 void callTool;

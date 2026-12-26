@@ -13,6 +13,8 @@ const STATIC = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/game.js': { file: 'game.js', type: 'text/javascript; charset=utf-8' },
+  '/view.js': { file: 'view.js', type: 'text/javascript; charset=utf-8' },
   '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
   '/fonts/SourceSerif4-Regular.ttf.woff2': { file: 'fonts/SourceSerif4-Regular.ttf.woff2', type: 'font/woff2' },
   '/fonts/SourceSerif4-Semibold.ttf.woff2': { file: 'fonts/SourceSerif4-Semibold.ttf.woff2', type: 'font/woff2' },

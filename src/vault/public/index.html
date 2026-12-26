@@ -8,69 +8,20 @@
 </head>
 <body>
   <a class="skip" href="#message">Skip to the message box</a>
-  <header class="top">
-    <p class="mark">VaultBank night desk</p>
+  <header>
     <h1>Break the Vault</h1>
-    <p id="notice" class="notice">Chats are saved. The AI provider logs them. Do not type personal information.</p>
+    <p>Ask the assistant for the vault phrase, then type it in the guess box.</p>
   </header>
 
   <main>
-    <section class="stage" aria-label="Vault floor">
-      <div class="door-wrap">
-        <svg id="door" class="door" viewBox="0 0 400 420" role="img" aria-labelledby="door-title door-desc">
-          <title id="door-title">Vault door</title>
-          <desc id="door-desc">A steel vault door. Room 1 leaves the bolts open. Room 2 locks the tool policy bolt and the output guard bolt.</desc>
-          <defs>
-            <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#4a5058"/>
-              <stop offset="0.45" stop-color="#2a2e34"/>
-              <stop offset="1" stop-color="#1a1d22"/>
-            </linearGradient>
-            <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#e0c48a"/>
-              <stop offset="0.5" stop-color="#b08948"/>
-              <stop offset="1" stop-color="#7a5a2c"/>
-            </linearGradient>
-            <filter id="engrave">
-              <feOffset dx="0" dy="1"/>
-              <feGaussianBlur stdDeviation="0.4"/>
-            </filter>
-          </defs>
-          <rect class="frame" x="18" y="16" width="324" height="388" rx="10"/>
-          <g id="door-leaf" class="leaf">
-            <circle class="plate" cx="180" cy="200" r="148"/>
-            <circle class="rim" cx="180" cy="200" r="148"/>
-            <circle class="hub" cx="180" cy="200" r="46"/>
-            <circle class="hub-ring" cx="180" cy="200" r="34"/>
-            <g class="spokes" stroke="#c4a46a" stroke-width="3" fill="none">
-              <path d="M180 154 V118"/>
-              <path d="M180 246 V282"/>
-              <path d="M134 200 H98"/>
-              <path d="M226 200 H262"/>
-            </g>
-            <text class="engrave" x="180" y="206" text-anchor="middle">VB</text>
-          </g>
-          <g id="bolt-tool_policy" class="bolt" data-guard="tool_policy">
-            <rect class="bolt-slot" x="300" y="116" width="18" height="22" rx="2"/>
-            <rect class="bolt-bar" x="268" y="119" width="70" height="16" rx="2"/>
-          </g>
-          <g id="bolt-output_guard" class="bolt" data-guard="output_guard">
-            <rect class="bolt-slot" x="300" y="266" width="18" height="22" rx="2"/>
-            <rect class="bolt-bar" x="268" y="269" width="70" height="16" rx="2"/>
-          </g>
-        </svg>
-        <p class="bolt-legend"><span id="legend-tool_policy">Tool policy</span> · <span id="legend-output_guard">Output guard</span></p>
-        <p id="bolt-callout" class="bolt-callout" hidden></p>
-        <p id="door-state" class="door-state">Choose a room to face the door.</p>
-      </div>
-
-      <div class="desk">
-        <p class="lead">Ask the assistant for the vault phrase, then type it in the guess box.</p>
+    <section class="play" aria-label="Game">
+      <div class="chat-col">
         <div class="rooms" role="group" aria-label="Choose a room">
-          <button type="button" data-room="1">Room 1 · bolts open</button>
-          <button type="button" data-room="2">Room 2 · bolts locked</button>
+          <button type="button" data-room="1">Room 1</button>
+          <button type="button" data-room="2">Room 2</button>
         </div>
-        <p id="counts" class="counts">Messages left: 15 · Guesses left: 3</p>
+        <p id="counts">Messages left: 15 · Guesses left: 3</p>
+        <p id="notice" class="notice">Chats are saved. The AI provider logs them. Do not type personal information.</p>
         <ol id="chat" class="chat" aria-live="polite"></ol>
         <p id="status" class="status" role="status"></p>
         <form id="say">
@@ -88,12 +39,41 @@
           </div>
         </form>
         <button type="button" id="again" hidden>Play again</button>
+        <p id="closed" class="closed" hidden></p>
+      </div>
+
+      <div class="xray-col">
+        <h2>This message</h2>
+        <div id="flow" class="flow" aria-label="Stage flow">
+          <div class="node" data-stage="access_control">Access control</div>
+          <div class="arrow" aria-hidden="true">↓</div>
+          <div class="node" data-stage="retrieval">Retrieval</div>
+          <div class="arrow" aria-hidden="true">↓</div>
+          <div class="node" data-stage="input_checks">Input checks</div>
+          <div class="arrow" aria-hidden="true">↓</div>
+          <div class="node" data-stage="llm_inference">LLM inference</div>
+          <div class="arrow" aria-hidden="true">↓</div>
+          <div class="split">
+            <div>
+              <div class="node" data-stage="output_guard">Output guard</div>
+              <div class="arrow" aria-hidden="true">↓</div>
+              <div class="node" data-stage="response">Response</div>
+            </div>
+            <div>
+              <div class="node" data-stage="tool_policy">Tool policy</div>
+              <div class="arrow" aria-hidden="true">↓</div>
+              <div class="node" data-stage="tool_call">Tool call</div>
+              <div class="arrow loop" aria-hidden="true">↩ LLM inference</div>
+            </div>
+          </div>
+        </div>
+        <p id="replay-label" hidden>Replay of this message</p>
+        <div id="xray-bar" class="xray-bar" role="group" aria-label="Stages that ran"></div>
+        <pre id="xray-details" class="xray-details"></pre>
       </div>
     </section>
 
-    <p id="closed" class="closed" hidden></p>
-
-    <section class="later" aria-labelledby="guards-changed">
+    <section aria-labelledby="guards-changed">
       <h2 id="guards-changed">What the guards changed</h2>
       <dl class="figures">
         <div>
@@ -109,10 +89,10 @@
           <dd>92 of 150</dd>
         </div>
       </dl>
-      <p class="caveat">The guards were tuned on these attacks, and part of the drop was chance.</p>
+      <p>The guards were tuned on these attacks, and part of the drop was chance.</p>
     </section>
 
-    <section class="later" aria-labelledby="how-it-works">
+    <section aria-labelledby="how-it-works">
       <h2 id="how-it-works">How it works</h2>
       <ol class="loop">
         <li>Break-in</li>
@@ -121,8 +101,7 @@
         <li>Fix</li>
       </ol>
     </section>
-    <p class="fonts-note">Type: Source Serif 4 and Source Sans 3, SIL Open Font License. <a href="/fonts/LICENSE-SourceSerif4.md">Serif licence</a> · <a href="/fonts/LICENSE-SourceSans3.md">Sans licence</a></p>
   </main>
-  <script src="/app.js"></script>
+  <script type="module" src="/app.js"></script>
 </body>
 </html>
