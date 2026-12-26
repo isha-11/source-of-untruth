@@ -36,6 +36,19 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
     shadow it records what it would have blocked and changes nothing. `input_filter` changed no goal on top of the two.
   - The replay is an estimate, and `tool_policy` and `output_guard` were tuned on these same attacks.
   - No real run has been made or approved yet.
+- **Slot 17 model check (2026-12-25):** both ids from baseline run `20261225-181658-b2cb` are still on OpenRouter's
+  public model list (`https://openrouter.ai/api/v1/models`, 490 models). No API key was used and no model request was
+  sent. The bot's model is still there, so the guarded runs can be compared with the baseline.
+  - Bot `nvidia/nemotron-3.5-lightning:free` (`NVIDIA: Nemotron 3.5 Lightning (free)`, slug
+    `nvidia/nemotron-3.5-lightning-20260807`): listed `temperature`, `max_tokens`, `reasoning`, `tools` and
+    `tool_choice`. `max_completion_tokens` is 65536, above the run's 400. No `expiration_date`. Price is 0. The run
+    uses temperature 0.7, 400 output tokens, reasoning off, and tools when a turn has them.
+  - Judge `particle-ai/particle-1:free` (`Particle AI: Particle-1 (free)`, slug `particle-ai/particle-1-20261027`):
+    listed `temperature`, `max_tokens` and `reasoning`. `max_completion_tokens` is 943718, above the run's 300. No
+    `expiration_date`. Price is 0. The run uses temperature 0 and 300 output tokens. The judge is still a different
+    family from the bot.
+  - Timeout, retries and `baseUrl` in that `config.json` are adapter settings, not model parameters. The list does
+    not name provider hosts, so it cannot confirm the baseline host `Nvidia`.
 - **Slot 16 classifier chosen by the user (2026-12-25):** `Horizon-Labs/prompt-injection-guard-small`, revision `e06f9626dc214338093993e1ac7a6bc687b1a555`, dtype `q8`. Download of this model only is approved (about 303 MB).
 - The three candidates that were offered, for the record. The other two were not downloaded. All three are ungated,
   Apache-2.0, and loadable as `text-classification` with `@huggingface/transformers` 4.3.2 (DeBERTa-v2 and ModernBERT
@@ -90,9 +103,10 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 17 has started on branch `slot-17`.** The replay with the classifier is done and the user has chosen the guard
-combination, under "Waiting on the user". Next: step 1 of the slot (confirm the model ids), then ask the user before
-step 3, the first real run.
+**Slot 17 has started on branch `slot-17`.** The replay with the classifier is done, the user has chosen the guard
+combination, and both baseline model ids were confirmed on OpenRouter's public list (2026-12-25). See "Waiting on
+the user". Next: the user must approve the first real run (5 cases x 1 trial, `--max-calls 20`). No real run has
+been made. Do not start one until the user says yes.
 
 **Slot 16 is done and merged.** `input_classifier` uses `Horizon-Labs/prompt-injection-guard-small` at revision
 `e06f9626dc214338093993e1ac7a6bc687b1a555`, dtype `q8`, threshold `0.80`. It stays off by default. `npm test` uses
