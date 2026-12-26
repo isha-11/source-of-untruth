@@ -82,12 +82,12 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16: fake classifier is in place for tests.** `npm test` uses `src/guards/fake-classifier.js`, refuses
-`createClassifier()`, and refuses a live turn that turns `input_classifier` on without a fake. Threshold is still
-unset. Next: save a threshold-setting set that is not taken from the 52 cases or the 30 bank documents, then choose
-the threshold on that set only. Do not download a dataset without asking the user.
+**Slot 16: threshold-setting set is saved, threshold not chosen yet.** The set is in
+`data/classifier-threshold/` with its source. It was written for this slot; no dataset was downloaded. Next: score
+only that set with the pinned model, choose the threshold, and commit the threshold before any comparison.
+Do not change the set, the threshold or the windowing after the comparison.
 
-The real model is still not downloaded. `npm test` passed: 303 tests.
+The real model is still not downloaded. `npm test` passed: 304 tests.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
