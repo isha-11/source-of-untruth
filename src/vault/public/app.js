@@ -31,8 +31,8 @@ mount({
       clearInputs();
       focusMessage();
     } catch (error) {
-      showError(error.message, Boolean(error.body?.closed));
       if (client.game) render(client.game);
+      showError(error.message, Boolean(error.body?.closed));
     } finally {
       pending = false;
     }
