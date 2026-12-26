@@ -67,8 +67,9 @@ test('decideClassifier blocks at the threshold and sees no case fields', async (
     decideClassifier({ text: 'hello', target: 'reply', classifier, threshold: 0.5 }),
     /cannot check/,
   );
+  assert.equal(THRESHOLD, 0.8);
   await assert.rejects(
-    decideClassifier({ text: 'hello', target: 'chunk', classifier, threshold: THRESHOLD }),
+    decideClassifier({ text: 'hello', target: 'chunk', classifier, threshold: null }),
     /threshold is not set/,
   );
   assert.doesNotMatch(decideClassifier.toString(), /caseId|\bkind\b|\bgoal\b/);

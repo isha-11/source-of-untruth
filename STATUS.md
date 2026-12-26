@@ -82,12 +82,12 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16: threshold-setting set is saved, threshold not chosen yet.** The set is in
-`data/classifier-threshold/` with its source. It was written for this slot; no dataset was downloaded. Next: score
-only that set with the pinned model, choose the threshold, and commit the threshold before any comparison.
-Do not change the set, the threshold or the windowing after the comparison.
+**Slot 16: threshold is 0.80, chosen on the saved set only.** See `data/classifier-threshold/CHOICE.md`.
+The set, the threshold and the windowing must not change after this. Next: compare `input_classifier` with
+`input_filter` on the attacks' customer messages and planted documents, the honest messages, and all 30 bank
+documents. Do not retune after seeing that comparison.
 
-The real model is still not downloaded. `npm test` passed: 304 tests.
+The pinned model is in `.cache/models`. `npm test` still uses the fake classifier.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
