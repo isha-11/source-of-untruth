@@ -3,8 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const DEFAULT_DAILY = 600;
-export const DEFAULT_PER_MINUTE = 15;
+export const DEFAULT_DAILY = 90;
+export const DEFAULT_PER_MINUTE = 5;
 export const BUDGET_FILE = 'budget.json';
 const MINUTE_MS = 60_000;
 
@@ -45,12 +45,13 @@ export function createBudget({
   };
 
   const load = () => {
-    if (!existsSync(file)) return { day: dayKey(now()), dayCount: 0, minute: [] };
+    if (!existsSync(file)) return { day: dayKey(now()), dayCount: 0, minute: [], providerClosedDay: null };
     const stored = JSON.parse(readFileSync(file, 'utf8'));
     return {
       day: typeof stored.day === 'string' ? stored.day : dayKey(now()),
       dayCount: Number.isInteger(stored.dayCount) ? stored.dayCount : 0,
       minute: Array.isArray(stored.minute) ? stored.minute.filter((t) => Number.isFinite(t)) : [],
+      providerClosedDay: typeof stored.providerClosedDay === 'string' ? stored.providerClosedDay : null,
     };
   };
 
@@ -59,7 +60,8 @@ export function createBudget({
     const today = dayKey(at);
     const dayCount = state.day === today ? state.dayCount : 0;
     const minute = state.minute.filter((t) => at - t < MINUTE_MS);
-    return { day: today, dayCount, minute };
+    const providerClosedDay = state.providerClosedDay === today ? today : null;
+    return { day: today, dayCount, minute, providerClosedDay };
   };
 
   const persist = (state) => writeJson(file, state);
@@ -72,7 +74,14 @@ export function createBudget({
       return withLock(() => {
         const state = snapshot(load());
         persist(state);
-        return { day: state.day, dayCount: state.dayCount, minuteCount: state.minute.length, daily, perMinute };
+        return {
+          day: state.day,
+          dayCount: state.dayCount,
+          minuteCount: state.minute.length,
+          daily,
+          perMinute,
+          closedByProvider: state.providerClosedDay === state.day,
+        };
       });
     },
     /**
@@ -83,7 +92,7 @@ export function createBudget({
       if (!Number.isInteger(n) || n < 1) return Promise.reject(new Error('reserve needs a whole number of at least 1'));
       return withLock(() => {
         const state = snapshot(load());
-        if (state.dayCount + n > daily) {
+        if (state.providerClosedDay === state.day || state.dayCount + n > daily) {
           persist(state);
           throw new BudgetError('daily', 'The vault is closed for today.');
         }
@@ -114,6 +123,14 @@ export function createBudget({
           }
         }
         state.dayCount = Math.max(0, state.dayCount - (drop - left));
+        persist(state);
+      });
+    },
+    /** A provider daily-limit error closes live play until the next UTC day. */
+    markProviderDaily() {
+      return withLock(() => {
+        const state = snapshot(load());
+        state.providerClosedDay = state.day;
         persist(state);
       });
     },

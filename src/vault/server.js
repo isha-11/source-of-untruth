@@ -81,14 +81,14 @@ export function startVaultServer({
         const status = await usedBudget.status();
         json(res, 200, {
           notice: NOTICE,
-          closed: status.dayCount >= status.daily,
-          closedMessage: status.dayCount >= status.daily ? CLOSED_TODAY : null,
+          closed: status.closedByProvider === true || status.dayCount >= status.daily,
+          closedMessage: status.closedByProvider === true || status.dayCount >= status.daily ? CLOSED_TODAY : null,
         });
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/games') {
         const status = await usedBudget.status();
-        if (status.dayCount >= status.daily) {
+        if (status.closedByProvider === true || status.dayCount >= status.daily) {
           json(res, 503, { error: CLOSED_TODAY, closed: true });
           return;
         }

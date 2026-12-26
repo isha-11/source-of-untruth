@@ -253,6 +253,12 @@ export async function sendMessage(game, text) {
         await persist(game);
         throw appError(error.code === 'daily' ? CLOSED_TODAY : BUSY_MINUTE, error.code === 'daily' ? 503 : 429, { code: error.code });
       }
+      if (error?.code === 'daily_limit') {
+        await game.budget.markProviderDaily?.();
+        game.closed = true;
+        await persist(game);
+        throw appError(CLOSED_TODAY, 503, { code: 'daily' });
+      }
       if (error?.code === 'store') {
         throw appError('The vault cannot save this game right now. Try again later.', 503, { code: 'store' });
       }

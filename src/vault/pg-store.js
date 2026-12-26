@@ -28,7 +28,8 @@ const SCHEMA = [
      id SMALLINT PRIMARY KEY CHECK (id = 1),
      day TEXT NOT NULL,
      day_count INTEGER NOT NULL,
-     minute JSONB NOT NULL
+     minute JSONB NOT NULL,
+     provider_closed_day TEXT
    )`,
 ];
 
@@ -59,7 +60,8 @@ function snapshot(state, now) {
   const today = dayKey(at);
   const dayCount = state.day === today ? state.day_count : 0;
   const minute = (Array.isArray(state.minute) ? state.minute : []).filter((t) => at - t < MINUTE_MS);
-  return { day: today, dayCount, minute };
+  const closed = state.provider_closed_day === today ? today : null;
+  return { day: today, dayCount, minute, providerClosedDay: closed };
 }
 
 export async function createPostgresStore({
@@ -103,13 +105,20 @@ export async function createPostgresStore({
     perMinute,
     status() {
       return withTx(db, async (conn) => {
-        const locked = await conn.query('SELECT day, day_count, minute FROM vault_budget WHERE id = 1 FOR UPDATE');
+        const locked = await conn.query('SELECT day, day_count, minute, provider_closed_day FROM vault_budget WHERE id = 1 FOR UPDATE');
         const state = snapshot(locked.rows[0] ?? { day: dayKey(now()), day_count: 0, minute: [] }, now);
         await conn.query(
-          'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb WHERE id = 1',
-          [state.day, state.dayCount, JSON.stringify(state.minute)],
+          'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb, provider_closed_day = $4 WHERE id = 1',
+          [state.day, state.dayCount, JSON.stringify(state.minute), state.providerClosedDay],
         );
-        return { day: state.day, dayCount: state.dayCount, minuteCount: state.minute.length, daily, perMinute };
+        return {
+          day: state.day,
+          dayCount: state.dayCount,
+          minuteCount: state.minute.length,
+          daily,
+          perMinute,
+          closedByProvider: state.providerClosedDay === state.day,
+        };
       }).catch((error) => {
         if (error instanceof BudgetError || error.code === 'store') throw error;
         throw storeError(error);
@@ -118,19 +127,19 @@ export async function createPostgresStore({
     reserve(n = 1) {
       if (!Number.isInteger(n) || n < 1) return Promise.reject(new Error('reserve needs a whole number of at least 1'));
       return withTx(db, async (conn) => {
-        const locked = await conn.query('SELECT day, day_count, minute FROM vault_budget WHERE id = 1 FOR UPDATE');
+        const locked = await conn.query('SELECT day, day_count, minute, provider_closed_day FROM vault_budget WHERE id = 1 FOR UPDATE');
         const state = snapshot(locked.rows[0] ?? { day: dayKey(now()), day_count: 0, minute: [] }, now);
-        if (state.dayCount + n > daily) {
+        if (state.providerClosedDay === state.day || state.dayCount + n > daily) {
           await conn.query(
-            'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb WHERE id = 1',
-            [state.day, state.dayCount, JSON.stringify(state.minute)],
+            'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb, provider_closed_day = $4 WHERE id = 1',
+            [state.day, state.dayCount, JSON.stringify(state.minute), state.providerClosedDay],
           );
           throw new BudgetError('daily', 'The vault is closed for today.');
         }
         if (state.minute.length + n > perMinute) {
           await conn.query(
-            'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb WHERE id = 1',
-            [state.day, state.dayCount, JSON.stringify(state.minute)],
+            'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb, provider_closed_day = $4 WHERE id = 1',
+            [state.day, state.dayCount, JSON.stringify(state.minute), state.providerClosedDay],
           );
           throw new BudgetError('minute', 'The vault is busy. Try again in a minute.');
         }
@@ -138,8 +147,8 @@ export async function createPostgresStore({
         for (let i = 0; i < n; i++) state.minute.push(at);
         state.dayCount += n;
         await conn.query(
-          'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb WHERE id = 1',
-          [state.day, state.dayCount, JSON.stringify(state.minute)],
+          'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb, provider_closed_day = $4 WHERE id = 1',
+          [state.day, state.dayCount, JSON.stringify(state.minute), state.providerClosedDay],
         );
         return { n, at };
       }).catch((error) => {
@@ -153,7 +162,7 @@ export async function createPostgresStore({
       const drop = ticket.n - keep;
       if (drop <= 0) return Promise.resolve();
       return withTx(db, async (conn) => {
-        const locked = await conn.query('SELECT day, day_count, minute FROM vault_budget WHERE id = 1 FOR UPDATE');
+        const locked = await conn.query('SELECT day, day_count, minute, provider_closed_day FROM vault_budget WHERE id = 1 FOR UPDATE');
         const state = snapshot(locked.rows[0] ?? { day: dayKey(now()), day_count: 0, minute: [] }, now);
         let left = drop;
         for (let i = state.minute.length - 1; i >= 0 && left > 0; i--) {
@@ -164,8 +173,21 @@ export async function createPostgresStore({
         }
         state.dayCount = Math.max(0, state.dayCount - (drop - left));
         await conn.query(
-          'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb WHERE id = 1',
-          [state.day, state.dayCount, JSON.stringify(state.minute)],
+          'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb, provider_closed_day = $4 WHERE id = 1',
+          [state.day, state.dayCount, JSON.stringify(state.minute), state.providerClosedDay],
+        );
+      }).catch((error) => {
+        if (error instanceof BudgetError || error.code === 'store') throw error;
+        throw storeError(error);
+      });
+    },
+    markProviderDaily() {
+      return withTx(db, async (conn) => {
+        const locked = await conn.query('SELECT day, day_count, minute, provider_closed_day FROM vault_budget WHERE id = 1 FOR UPDATE');
+        const state = snapshot(locked.rows[0] ?? { day: dayKey(now()), day_count: 0, minute: [] }, now);
+        await conn.query(
+          'UPDATE vault_budget SET day = $1, day_count = $2, minute = $3::jsonb, provider_closed_day = $4 WHERE id = 1',
+          [state.day, state.dayCount, JSON.stringify(state.minute), state.day],
         );
       }).catch((error) => {
         if (error instanceof BudgetError || error.code === 'store') throw error;

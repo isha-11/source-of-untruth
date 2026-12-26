@@ -38,14 +38,19 @@ export function createStandInClient({ fail = false } = {}) {
       if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK') return { rows: [], rowCount: 0 };
       if (text.startsWith('CREATE TABLE')) return { rows: [], rowCount: 0 };
       if (text.startsWith('INSERT INTO vault_budget') && text.includes('ON CONFLICT')) {
-        if (!budget) budget = { day: params[0], day_count: 0, minute: [] };
+        if (!budget) budget = { day: params[0], day_count: 0, minute: [], provider_closed_day: null };
         return { rows: [], rowCount: 1 };
       }
       if (text.includes('FROM vault_budget') && text.includes('FOR UPDATE')) {
         return { rows: budget ? [{ ...budget, minute: [...budget.minute] }] : [], rowCount: budget ? 1 : 0 };
       }
       if (text.startsWith('UPDATE vault_budget')) {
-        budget = { day: params[0], day_count: params[1], minute: JSON.parse(params[2]) };
+        budget = {
+          day: params[0],
+          day_count: params[1],
+          minute: JSON.parse(params[2]),
+          provider_closed_day: params[3] ?? budget?.provider_closed_day ?? null,
+        };
         return { rows: [], rowCount: 1 };
       }
       if (text.startsWith('INSERT INTO vault_games')) {

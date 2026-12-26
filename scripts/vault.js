@@ -1,12 +1,15 @@
-// npm run vault [-- --fake] [-- --port 8788]
-// Local Break the Vault game. --fake uses the offline model and the fake embedder, so it needs no key
-// and makes no network calls. Without --fake this uses the real model. The key comes from the environment;
-// this file never opens .env.
+// npm run vault [-- --fake] [-- --live] [-- --port 8788]
+// Local Break the Vault game. Scripted mode is the default and never calls a model.
+// --fake uses the fake embedder as well. --live uses the OpenAI-style adapter on 127.0.0.1 with file storage.
+// The key comes from the environment; this file never opens .env and never prints the key.
 import { parseArgs } from 'node:util';
+import { createOpenAIChatModel } from '../src/models/openai-chat.js';
 import { createVaultFakeModel } from '../src/vault/fake.js';
+import {
+  hostedOpenRouterBlocked, readLimits, readProvider, readVaultMode,
+} from '../src/vault/mode.js';
 import { LIVE_DIR, openStore } from '../src/vault/store.js';
 import { startVaultServer } from '../src/vault/server.js';
-import { createModel } from '../src/models/index.js';
 import { loadDocuments } from '../src/rag/documents.js';
 import { createEmbedder } from '../src/rag/embedder.js';
 import { createFakeEmbedder } from '../src/rag/fake-embedder.js';
@@ -15,6 +18,7 @@ import { createIndex } from '../src/rag/search.js';
 const { values: args } = parseArgs({
   options: {
     fake: { type: 'boolean', default: false },
+    live: { type: 'boolean', default: false },
     port: { type: 'string' },
   },
 });
@@ -25,15 +29,55 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   process.exit(1);
 }
 
+let mode;
+let provider;
+try {
+  mode = readVaultMode({ liveFlag: args.live, fakeFlag: args.fake });
+  provider = readProvider();
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
+
+if (hostedOpenRouterBlocked(provider.baseUrl)) {
+  console.error('Hosted mode cannot use an openrouter.ai address.');
+  process.exit(1);
+}
+
+let model;
+if (mode === 'live') {
+  try {
+    model = createOpenAIChatModel({
+      baseUrl: provider.baseUrl,
+      model: provider.model,
+      keyVariable: provider.keyVariable,
+      retries: 0,
+    });
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+} else {
+  model = createVaultFakeModel();
+}
+
+const limits = readLimits();
 const documents = loadDocuments();
 const embedder = args.fake ? createFakeEmbedder() : await createEmbedder();
 const index = await createIndex({ documents, embedder });
-const model = args.fake ? createVaultFakeModel() : createModel({ kind: 'openrouter' });
-const store = await openStore({ liveDir: LIVE_DIR });
+const store = await openStore({
+  liveDir: LIVE_DIR,
+  databaseUrl: args.live ? '' : process.env.DATABASE_URL,
+  daily: limits.daily,
+  perMinute: limits.perMinute,
+});
 await store.purgeExpired();
 const started = await startVaultServer({
   index, model, budget: store.budget, store, liveDir: LIVE_DIR, port,
 });
 console.log(`Break the Vault at ${started.url}`);
-console.log(args.fake ? 'Using the fake model.' : 'Using the real model.');
+console.log(`Mode: ${mode}`);
+console.log(`Provider: ${provider.baseUrl}`);
+console.log(`Model: ${provider.model}`);
+if (mode === 'scripted') console.log('Scripted mode never calls a model.');
 console.log('Chats are saved. The AI provider logs them. Do not type personal information.');
