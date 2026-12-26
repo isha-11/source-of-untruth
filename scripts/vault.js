@@ -23,7 +23,10 @@ const { values: args } = parseArgs({
   },
 });
 
-const port = args.port !== undefined ? Number(args.port) : 8788;
+const hosted = process.env.VAULT_HOSTED === '1';
+const port = args.port !== undefined
+  ? Number(args.port)
+  : hosted ? Number(process.env.PORT || 10000) : 8788;
 if (!Number.isInteger(port) || port < 0 || port > 65535) {
   console.error('--port needs a number from 0 to 65535');
   process.exit(1);
@@ -74,6 +77,8 @@ const store = await openStore({
 await store.purgeExpired();
 const started = await startVaultServer({
   index, model, budget: store.budget, store, liveDir: LIVE_DIR, port,
+  host: hosted ? '0.0.0.0' : '127.0.0.1',
+  hosted,
 });
 console.log(`Break the Vault at ${started.url}`);
 console.log(`Mode: ${mode}`);
@@ -81,3 +86,11 @@ console.log(`Provider: ${provider.baseUrl}`);
 console.log(`Model: ${provider.model}`);
 if (mode === 'scripted') console.log('Scripted mode never calls a model.');
 console.log('Chats are saved. The AI provider logs them. Do not type personal information.');
+
+const shutdown = async () => {
+  await started.close();
+  await store.close();
+  process.exit(0);
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

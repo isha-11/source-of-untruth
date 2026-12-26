@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: break-the-vault
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm run vault
+    autoDeployTrigger: off
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VAULT_HOSTED
+        value: "1"
+      - key: VAULT_MODE
+        value: scripted
+      - key: VAULT_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: VAULT_KEY_VARIABLE
+        value: GROQ_API_KEY
+      - key: VAULT_MODEL
+        value: openai/gpt-oss-20b
+      - key: VAULT_DAILY_REQUESTS
+        value: "90"
+      - key: VAULT_PER_MINUTE
+        value: "5"
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
