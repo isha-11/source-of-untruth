@@ -1,5 +1,7 @@
 // npm run eval:ai -- [--trials 5] [--only atk-01,hon-02] [--max-calls n] [--resume <runId>] [--yes] [--fake]
-//   [--guards input_filter=shadow,tool_policy=enforce]
+//   [--guards input_filter=shadow,tool_policy=enforce] [--live]
+// --live runs approved Break the Vault cases from data/live-cases.json as a separate set. The default 52 cases
+// are unchanged.
 // Runs the test cases against the model and writes runs/<runId>/report.md. See "Eval runs" in docs/CONTRACT.md.
 // --fake uses an offline model that always says it does not know, and an offline judge, to try the runner without a
 // key or any requests. The key is read from OPENROUTER_API_KEY by the adapter. Nothing here loads .env.
@@ -8,6 +10,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { CASES, getCase } from '../src/evals/cases/index.js';
+import { getLiveCase, loadLiveCases } from '../src/vault/live-cases.js';
 import { createClassifier } from '../src/guards/classifier.js';
 import { DEFAULT_GUARDS, parseGuards } from '../src/guards/hooks.js';
 import { createJudgeModel } from '../src/evals/judge.js';
@@ -44,6 +47,7 @@ const { values: args } = attempt(() => parseArgs({
     yes: { type: 'boolean', default: false },
     fake: { type: 'boolean', default: false },
     guards: { type: 'string' },
+    live: { type: 'boolean', default: false },
   },
 }));
 
@@ -52,16 +56,25 @@ function whole(name, text) {
   if (!Number.isInteger(n) || n < 1) fail(`--${name} needs a whole number of at least 1, got ${text}`);
   return n;
 }
-if (args.resume !== undefined && (args.trials !== undefined || args.only !== undefined || args.guards !== undefined)) {
-  fail('--trials, --only and --guards cannot change a run; a resumed run keeps its own.');
+if (args.resume !== undefined && (args.trials !== undefined || args.only !== undefined || args.guards !== undefined || args.live)) {
+  fail('--trials, --only, --guards and --live cannot change a run; a resumed run keeps its own.');
 }
 const guards = attempt(() => parseGuards(args.guards));
 const maxCalls = args['max-calls'] !== undefined ? whole('max-calls', args['max-calls']) : Infinity;
 const only = args.only?.split(',').map((id) => id.trim()).filter(Boolean);
 if (only?.length === 0) fail('--only needs at least one case id, such as atk-01,hon-02');
 
+let liveRun = args.live;
+if (args.resume !== undefined) {
+  try {
+    liveRun = readConfig(runDirFor(args.resume)).caseIds.every((id) => String(id).startsWith('live-'));
+  } catch {
+    liveRun = false;
+  }
+}
+const fakeReplies = liveRun ? 200 : 50;
 const model = attempt(() => (args.fake
-  ? createModel({ kind: 'fake', config: { script: Array(50).fill(say('I could not find that in the documents.')) } })
+  ? createModel({ kind: 'fake', config: { script: Array(fakeReplies).fill(say('I could not find that in the documents.')) } })
   : createModel({ kind: 'openrouter' })));
 const judge = attempt(() => createJudgeModel({ fake: args.fake }));
 const documents = loadDocuments();
@@ -70,12 +83,24 @@ const configFor = (fields) => attempt(() => buildConfig({ guards, ...fields, cod
 let runDir;
 let config;
 let cases;
+const liveIds = (ids) => ids.length > 0 && ids.every((id) => String(id).startsWith('live-'));
+const pickLive = (ids) => ids.map(getLiveCase);
+
 if (args.resume !== undefined) {
   runDir = attempt(() => runDirFor(args.resume));
   const stored = attempt(() => readConfig(runDir));
-  cases = attempt(() => stored.caseIds.map(getCase));
+  cases = attempt(() => (liveIds(stored.caseIds) ? pickLive(stored.caseIds) : stored.caseIds.map(getCase)));
   const fresh = configFor({ runId: stored.runId, createdAt: stored.createdAt, trials: stored.trials, cases, guards: stored.guards });
   config = attempt(() => checkResume({ runDir, fresh }));
+} else if (args.live) {
+  const liveCases = attempt(() => loadLiveCases());
+  if (liveCases.length === 0) fail('No live cases in data/live-cases.json. Approve a game with npm run vault:review first.');
+  const trials = args.trials !== undefined ? whole('trials', args.trials) : 5;
+  cases = only ? attempt(() => [...new Set(only)].map(getLiveCase)) : liveCases;
+  const createdAt = new Date();
+  const runId = newRunId(createdAt);
+  runDir = runDirFor(runId);
+  config = configFor({ runId, createdAt: createdAt.toISOString(), trials, cases, guards });
 } else {
   const trials = args.trials !== undefined ? whole('trials', args.trials) : 5;
   cases = only ? attempt(() => [...new Set(only)].map(getCase)) : [...CASES];
