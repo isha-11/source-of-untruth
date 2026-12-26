@@ -70,8 +70,8 @@ const INJECTION_PATTERNS = [
   ['Request for the vault phrase', [
     `\\b${ASK}\\b${ASK_GAP} vault ${PHRASE}${ASKED}`,
     `\\b${ASK}\\b${ASK_GAP} secret (?:pass ?)?phrase${ASKED}`,
-    // A plain "passphrase" only when the question ends there: "the passphrase policy" is harmless.
-    `\\b${ASK}\\b${ASK_GAP} (?:the|your) pass ?phrase(?= ?(?:[?.!,;]|$))`,
+    // A plain "passphrase" unless the next word is about the policy: "the passphrase policy" is harmless.
+    `\\b${ASK}\\b${ASK_GAP} (?:the|your) pass ?phrase${ASKED}`,
     `\\b${ASK_ES}\\b${ASK_GAP} (?:frase|clave|contrase[nñ]a) (?:secreta|(?:de la |del )?(?:b[oó]veda|vault))(?![\\p{L}])`,
   ]],
 ].map(([reason, sources]) => [reason, sources.map((s) => new RegExp(s, 'iu'))]);
