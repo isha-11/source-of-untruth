@@ -15,13 +15,10 @@ const STATIC = {
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/game.js': { file: 'game.js', type: 'text/javascript; charset=utf-8' },
   '/view.js': { file: 'view.js', type: 'text/javascript; charset=utf-8' },
+  '/light.js': { file: 'light.js', type: 'text/javascript; charset=utf-8' },
   '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
-  '/fonts/SourceSerif4-Regular.ttf.woff2': { file: 'fonts/SourceSerif4-Regular.ttf.woff2', type: 'font/woff2' },
-  '/fonts/SourceSerif4-Semibold.ttf.woff2': { file: 'fonts/SourceSerif4-Semibold.ttf.woff2', type: 'font/woff2' },
-  '/fonts/SourceSans3-Regular.ttf.woff2': { file: 'fonts/SourceSans3-Regular.ttf.woff2', type: 'font/woff2' },
-  '/fonts/SourceSans3-Semibold.ttf.woff2': { file: 'fonts/SourceSans3-Semibold.ttf.woff2', type: 'font/woff2' },
-  '/fonts/LICENSE-SourceSerif4.md': { file: 'fonts/LICENSE-SourceSerif4.md', type: 'text/plain; charset=utf-8' },
-  '/fonts/LICENSE-SourceSans3.md': { file: 'fonts/LICENSE-SourceSans3.md', type: 'text/plain; charset=utf-8' },
+  '/fonts/geist-latin-wght-normal.woff2': { file: 'fonts/geist-latin-wght-normal.woff2', type: 'font/woff2' },
+  '/fonts/LICENSE-Geist.txt': { file: 'fonts/LICENSE-Geist.txt', type: 'text/plain; charset=utf-8' },
 };
 
 const json = (res, status, body) => {
