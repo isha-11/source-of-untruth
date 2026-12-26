@@ -506,6 +506,27 @@ test('replay matches the live turn under every guard set, for a scripted convers
   assert.ok(seen.input_filter.chunks > 0);
 });
 
+test('with a classifier, its guard sets are replayed too, and a blocked chunk gives a range', async () => {
+  const testCase = { ...leakCase, documents: [planted] };
+  const hits = [...chunksFor(testCase).values()].filter((c) => c.docId === 'planted')
+    .map((c, i) => ({ rank: i + 1, chunkId: c.id, docId: c.docId, score: 1 }));
+  const run = savedRun({
+    cases: [testCase], trials: [{ testCase, outcome: 'met', trace: replyTrace(testCase, `It is ${VAULT_MARK}.`, hits) }],
+  });
+  const plain = await replayRun(run);
+  assert.equal('input_classifier' in plain.summaries, false);
+  assert.doesNotMatch(buildReplayReport(plain), /What blocked chunks could change/);
+
+  const replay = await replayRun({ ...run, classifier: createFakeClassifier() });
+  for (const set of REPLAY_SETS) assert.deepEqual(replay.summaries[set.id], plain.summaries[set.id]);
+  const { attacksLeft, attacksUnsure } = replay.summaries.input_classifier;
+  assert.deepEqual({ attacksLeft, attacksUnsure }, { attacksLeft: 1, attacksUnsure: 1 });
+  const report = buildReplayReport(replay);
+  assert.match(report, /\| input_classifier alone \| 0 to 1 of 1 \|/);
+  assert.match(report, /\| tool_policy \+ output_guard \| 0 of 1 \|/);
+  assert.equal(reportLeaksSecret(report), false);
+});
+
 test('replay refuses input_classifier without a fake classifier', async () => {
   await assert.rejects(
     replayTrial({
