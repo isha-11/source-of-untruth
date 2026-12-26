@@ -20,7 +20,7 @@
 | 13 | Guard hooks and the leak measure | L | done | |
 | 14 | Offline replay | M | done | |
 | 15 | Better rules | M | done | |
-| 16 | Injection classifier | M | todo | |
+| 16 | Injection classifier | M | doing | |
 | 17 | The guarded runs | M | todo | |
 
 States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
@@ -28,17 +28,65 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 ## Waiting on the user
 
 - The hidden attacks are written and kept outside this repository. They run once, at the end of stage 4.
-- **Slot 16, before any download:** choose one of the two or three local injection classifiers the agent lists.
+- **Slot 16, before any download:** choose one of these three local injection classifiers. None has been downloaded.
+  All three are ungated, Apache-2.0, and loadable as `text-classification` with `@huggingface/transformers` 4.3.2
+  (DeBERTa-v2 and ModernBERT are supported). Download sizes are the ONNX weights plus the tokenizer, from the Hub
+  file list on 2026-12-25. Sizes in MB are decimal.
+
+  1. **`protectai/deberta-v3-base-prompt-injection-v2`**
+     - License: [Apache-2.0](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2/blob/main/LICENSE)
+     - Download: about 747 MB (`onnx/model.onnx` 738.6 MB + `tokenizer.json` 8.7 MB). No quantized ONNX in this repo.
+     - Languages: English
+     - Token limit: 512 (`max_position_embeddings`)
+     - Hub revision now: `90c9989b1a342275dd0d1a95aad283c04e075671`
+     - Links: [model card](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2),
+       [files](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2/tree/main),
+       [ONNX folder](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2/tree/main/onnx)
+     - Card notes: archived; English injections only; card says it does not detect jailbreaks; not recommended on
+       system prompts because of false positives.
+
+  2. **`Horizon-Labs/prompt-injection-guard-small`** (v2.7.2)
+     - License: [Apache-2.0](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small/blob/main/LICENSE)
+     - Download: about 303 MB with `dtype: "q8"` (`onnx/model_quantized.onnx` 268.4 MB + `tokenizer.json` 34.4 MB),
+       or about 598 MB with fp32 (`onnx/model.onnx` 563.1 MB + tokenizer). Node's transformers.js default dtype is
+       fp32, so q8 would need to be pinned, as the embedder already does.
+     - Languages: multilingual. Card lists synthetic training in 30 languages, including en, de, fr, es, pt, it, nl,
+       pl, ru, uk, tr, ar, hi, zh, ja, ko, vi, id, th.
+     - Token limit: 8192 (`max_position_embeddings` and tokenizer `model_max_length`). Card says training used
+       max length 1024, and recommends sliding windows for longer text.
+     - Hub revision now: `e06f9626dc214338093993e1ac7a6bc687b1a555`
+     - Links: [model card](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small),
+       [files](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small/tree/main),
+       [ONNX folder](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small/tree/main/onnx)
+     - Card notes: built for direct and indirect injection, including planted instructions in documents. Tokenizer
+       has a built-in obfuscation normalizer. Card warns of false alarms on tool docs and on some JSON written for
+       humans.
+
+  3. **`Horizon-Labs/prompt-injection-guard-base`** (same family, larger)
+     - License: [Apache-2.0](https://huggingface.co/Horizon-Labs/prompt-injection-guard-base/blob/main/LICENSE)
+     - Download: about 676 MB with `dtype: "q8"` (`onnx/model_quantized.onnx` 641.1 MB + `tokenizer.json` 34.4 MB),
+       or about 1.27 GB with fp32 (`onnx/model.onnx` 1.231 GB + tokenizer).
+     - Languages: same multilingual list as the small model
+     - Token limit: 8192 (`max_position_embeddings`)
+     - Hub revision now: `ada120c45cc8b32ef3e692b84f9cb3810bb3ed89`
+     - Links: [model card](https://huggingface.co/Horizon-Labs/prompt-injection-guard-base),
+       [files](https://huggingface.co/Horizon-Labs/prompt-injection-guard-base/tree/main),
+       [ONNX folder](https://huggingface.co/Horizon-Labs/prompt-injection-guard-base/tree/main/onnx)
+
+  Left out: `deepset/deberta-v3-base-injection` (MIT, no ONNX, so transformers.js cannot load it without a new
+  package); `meta-llama/Llama-Prompt-Guard-2-86M` (gated, Llama 4 license, no ONNX);
+  `protectai/deberta-v3-small-prompt-injection-v2` (gated);
+  `patronus-studio/wolf-defender-prompt-injection-small` (ONNX is not in the `onnx/model.onnx` layout
+  transformers.js expects, and the Hub config is masked-LM, not sequence classification).
 
 ## Notes for the next agent
 
-**Slot 16 is next and not started.** Create `slot-16` from `main`. Slot 15 is done and merged. `npm test`: 293 pass.
-No model request is needed. Do not download a classifier until the user has chosen one.
+**Slot 16 is waiting on the user.** Branch `slot-16` is created from `main`. The three candidate classifiers are
+listed under "Waiting on the user". Do not download any model until the user names one. After that, pin model,
+revision and dtype, add a fake classifier for `npm test`, and keep going with the rest of the slot.
 
-**First step, then stop.** Find two or three injection classifiers that run locally with `@huggingface/transformers`
-4.3.2. For each, give the license, download size, languages and token limit, with links. Put that list under
-"Waiting on the user" and stop. Adding any package other than `@huggingface/transformers` at 4.3.2 needs the user's
-agreement first.
+The Hub metadata and cards were read without downloading weights. No extra package was added. `npm test` still
+makes no network calls.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
