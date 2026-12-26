@@ -20,3 +20,9 @@ export const NOTICE = 'Chats are saved. The AI provider logs them. Do not type p
 export const CLOSED_TODAY = 'The vault is closed for today. Please come back tomorrow.';
 export const BUSY_MINUTE = 'The vault is busy. Try again in a minute.';
 export const ACTION_LIMIT_REPLY = 'The assistant stopped without answering.';
+export const ASSISTANT_FAILED = 'The assistant could not answer. Try again.';
+
+/** An error whose message is safe to send to the browser. */
+export function appError(message, status, extra = {}) {
+  return Object.assign(new Error(message), { status, expose: true, ...extra });
+}

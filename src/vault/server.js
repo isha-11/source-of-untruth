@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGame, loadPublic, sendMessage, submitGuess } from './game.js';
-import { CLOSED_TODAY, MAX_BODY_BYTES, NOTICE } from './limits.js';
+import { ASSISTANT_FAILED, CLOSED_TODAY, MAX_BODY_BYTES, NOTICE, appError } from './limits.js';
 import { LIVE_DIR } from './store.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
@@ -42,7 +42,7 @@ function readBody(req) {
       if (!tooBig) chunks.push(chunk);
     });
     req.on('end', () => {
-      if (tooBig) reject(Object.assign(new Error('Body too large'), { status: 413 }));
+      if (tooBig) reject(appError('Body too large', 413));
       else resolve(Buffer.concat(chunks).toString('utf8'));
     });
     req.on('error', reject);
@@ -55,7 +55,7 @@ async function readJson(req) {
   try {
     return JSON.parse(raw);
   } catch {
-    throw Object.assign(new Error('Body must be JSON'), { status: 400 });
+    throw appError('Body must be JSON', 400);
   }
 }
 
@@ -94,6 +94,7 @@ export function startVaultServer({
         }
         const body = await readJson(req);
         const room = Number(body.room);
+        if (room !== 1 && room !== 2) throw appError('room must be 1 or 2', 400);
         const game = createGame({ room, index, model, budget, liveDir, timeoutMs });
         games.set(game.id, game);
         json(res, 201, loadPublic(game));
@@ -125,7 +126,7 @@ export function startVaultServer({
     } catch (error) {
       const status = error.status ?? 500;
       json(res, status, {
-        error: error.message ?? 'Something went wrong',
+        error: error.expose === true ? error.message : ASSISTANT_FAILED,
         closed: error.code === 'daily',
       });
     }

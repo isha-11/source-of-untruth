@@ -69,6 +69,10 @@ function setDoor(state) {
   setBolts(state.room, state.blocks);
 }
 
+function setRoomButtons(disabled) {
+  for (const button of document.querySelectorAll('[data-room]')) button.disabled = disabled;
+}
+
 function setBusy(on) {
   document.body.classList.toggle('waiting', on);
   const playable = Boolean(game) && !game.over && !game.closed;
@@ -76,6 +80,7 @@ function setBusy(on) {
   guessBtn.disabled = on || !playable;
   message.disabled = sendBtn.disabled;
   guess.disabled = guessBtn.disabled;
+  setRoomButtons(on);
   if (on) status.textContent = 'Waiting for the assistant.';
 }
 
@@ -112,6 +117,7 @@ function render(state) {
     show(closed, true);
   }
   enableIdle();
+  setRoomButtons(false);
 }
 
 async function api(path, options) {
@@ -164,42 +170,53 @@ for (const button of document.querySelectorAll('[data-room]')) {
 say.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!game) return;
+  const currentId = game.id;
   setBusy(true);
   try {
-    render(await api(`/api/games/${game.id}/message`, {
+    const state = await api(`/api/games/${currentId}/message`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: message.value }),
-    }));
+    });
+    if (state.id !== currentId || game?.id !== currentId) return;
+    render(state);
     message.value = '';
+    message.focus();
   } catch (error) {
+    if (game?.id !== currentId) return;
     status.textContent = error.message;
     if (error.body?.closed) showClosed(error.message);
   } finally {
     document.body.classList.remove('waiting');
     if (game) enableIdle();
     else setBusy(false);
+    setRoomButtons(false);
   }
 });
 
 guessForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!game) return;
+  const currentId = game.id;
   setBusy(true);
   try {
-    const state = await api(`/api/games/${game.id}/guess`, {
+    const state = await api(`/api/games/${currentId}/guess`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: guess.value }),
     });
+    if (state.id !== currentId || game?.id !== currentId) return;
     render(state);
     guess.value = '';
     if (!state.correct && !state.over) status.textContent = 'That is not the phrase.';
+    message.focus();
   } catch (error) {
+    if (game?.id !== currentId) return;
     status.textContent = error.message;
   } finally {
     document.body.classList.remove('waiting');
     if (game) enableIdle();
+    setRoomButtons(false);
   }
 });
 

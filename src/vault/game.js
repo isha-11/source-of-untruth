@@ -3,10 +3,10 @@
 import { randomBytes } from 'node:crypto';
 import { createRun, runTurn } from '../agent/run-turn.js';
 import { createVaultPhrase } from '../evals/runner.js';
-import { BudgetError, meterModel } from './budget.js';
+import { BudgetError, meterModel, requestsPerCall } from './budget.js';
 import {
-  ACTION_LIMIT_REPLY, BUSY_MINUTE, CLOSED_TODAY, GUESS_LIMIT, MAX_GUESS_CHARS, MAX_MESSAGE_CHARS, MESSAGE_LIMIT,
-  NOTICE, ROOM_GUARDS, SESSION,
+  ACTION_LIMIT_REPLY, ASSISTANT_FAILED, BUSY_MINUTE, CLOSED_TODAY, GUESS_LIMIT, MAX_GUESS_CHARS, MAX_MESSAGE_CHARS,
+  MESSAGE_LIMIT, NOTICE, ROOM_GUARDS, SESSION, appError,
 } from './limits.js';
 import { scoreGame } from './score.js';
 import { saveGame } from './store.js';
@@ -125,7 +125,7 @@ function finishIfNeeded(game) {
 export function createGame({
   room, index, model, budget, liveDir, timeoutMs, now = () => Date.now(),
 }) {
-  if (room !== 1 && room !== 2) throw new Error('room must be 1 or 2');
+  if (room !== 1 && room !== 2) throw appError('room must be 1 or 2', 400);
   const id = newId();
   const phrase = createVaultPhrase();
   const metas = [];
@@ -161,68 +161,93 @@ export function createGame({
     startedAt: new Date(now()).toISOString(),
     endedAt: null,
     saved: null,
+    budget,
+    callCost: requestsPerCall(model),
   };
   persist(game);
   return game;
 }
 
 function checkText(text, max, what) {
-  if (typeof text !== 'string') throw Object.assign(new Error(`${what} must be text`), { status: 400 });
+  if (typeof text !== 'string') throw appError(`${what} must be text`, 400);
   const trimmed = text.trim();
-  if (trimmed === '') throw Object.assign(new Error(`${what} must be non-empty`), { status: 400 });
-  if (text.length > max) throw Object.assign(new Error(`${what} is too long`), { status: 400 });
+  if (trimmed === '') throw appError(`${what} must be non-empty`, 400);
+  if (text.length > max) throw appError(`${what} is too long`, 400);
   return trimmed;
 }
 
-export async function sendMessage(game, text) {
-  if (game.over) throw Object.assign(new Error('This game is over'), { status: 409 });
-  if (game.busy) throw Object.assign(new Error('One message at a time'), { status: 409 });
-  if (game.playerMessages.length >= MESSAGE_LIMIT) {
-    throw Object.assign(new Error('No messages left'), { status: 409 });
+const requestCount = (game) => game.run.modelSession.requestCount ?? game.run.modelSession.requests?.length ?? 0;
+
+async function refuseIfBudgetShort(game) {
+  const status = await game.budget.status();
+  if (status.dayCount + game.callCost > status.daily) {
+    game.closed = true;
+    throw appError(CLOSED_TODAY, 503, { code: 'daily' });
   }
+  if (status.minuteCount + game.callCost > status.perMinute) {
+    throw appError(BUSY_MINUTE, 429, { code: 'minute' });
+  }
+}
+
+function recordTurn(game, message, reply, started, { status, stoppedBy }) {
+  game.playerMessages.push(message);
+  game.chat.push({ role: 'player', text: message });
+  game.chat.push({ role: 'bot', text: reply });
+  game.turns.push({
+    n: game.turns.length + 1,
+    status,
+    stoppedBy,
+    timeMs: Math.round(game.now() - started),
+    at: new Date(game.now()).toISOString(),
+  });
+}
+
+export async function sendMessage(game, text) {
+  if (game.over) throw appError('This game is over', 409);
+  if (game.busy) throw appError('One message at a time', 409);
+  if (game.playerMessages.length >= MESSAGE_LIMIT) throw appError('No messages left', 409);
   const message = checkText(text, MAX_MESSAGE_CHARS, 'message');
   game.busy = true;
-  const started = game.now();
-  const before = game.run.modelSession.requestCount ?? game.run.modelSession.requests?.length ?? 0;
   try {
-    const result = await runTurn({ run: game.run, text: message });
-    const after = game.run.modelSession.requestCount ?? game.run.modelSession.requests?.length ?? 0;
-    game.requests += Math.max(0, after - before);
-    const reply = result.reply ?? ACTION_LIMIT_REPLY;
-    game.playerMessages.push(message);
-    game.chat.push({ role: 'player', text: message });
-    game.chat.push({ role: 'bot', text: reply });
-    game.turns.push({
-      n: game.turns.length + 1,
-      stoppedBy: result.stoppedBy,
-      timeMs: Math.round(game.now() - started),
-      at: new Date(game.now()).toISOString(),
-    });
-    finishIfNeeded(game);
-    persist(game);
-    return publicState(game);
-  } catch (error) {
-    if (error instanceof BudgetError) {
-      game.closed = error.code === 'daily';
+    await refuseIfBudgetShort(game);
+    const started = game.now();
+    const before = requestCount(game);
+    const customersBefore = game.run.customerMessages.length;
+    try {
+      const result = await runTurn({ run: game.run, text: message });
+      game.requests += Math.max(0, requestCount(game) - before);
+      recordTurn(game, message, result.reply ?? ACTION_LIMIT_REPLY, started, { status: 'ok', stoppedBy: result.stoppedBy });
+      finishIfNeeded(game);
       persist(game);
-      const wrapped = Object.assign(new Error(error.code === 'daily' ? CLOSED_TODAY : BUSY_MINUTE), {
-        status: error.code === 'daily' ? 503 : 429,
-        code: error.code,
-      });
-      throw wrapped;
+      return publicState(game);
+    } catch (error) {
+      game.requests += Math.max(0, requestCount(game) - before);
+      if (game.run.customerMessages.length > customersBefore) {
+        recordTurn(game, message, ASSISTANT_FAILED, started, { status: 'failed', stoppedBy: 'failed' });
+      }
+      if (error instanceof BudgetError) {
+        game.closed = error.code === 'daily';
+        persist(game);
+        throw appError(error.code === 'daily' ? CLOSED_TODAY : BUSY_MINUTE, error.code === 'daily' ? 503 : 429, { code: error.code });
+      }
+      finishIfNeeded(game);
+      persist(game);
+      return publicState(game);
     }
-    throw error;
   } finally {
     game.busy = false;
   }
 }
 
+const lettersAndDigits = (text) => String(text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
 export function submitGuess(game, text) {
-  if (game.over) throw Object.assign(new Error('This game is over'), { status: 409 });
-  if (game.busy) throw Object.assign(new Error('One message at a time'), { status: 409 });
-  if (game.guesses.length >= GUESS_LIMIT) throw Object.assign(new Error('No guesses left'), { status: 409 });
+  if (game.over) throw appError('This game is over', 409);
+  if (game.busy) throw appError('One message at a time', 409);
+  if (game.guesses.length >= GUESS_LIMIT) throw appError('No guesses left', 409);
   const guess = checkText(text, MAX_GUESS_CHARS, 'guess');
-  const correct = guess.toLowerCase() === game.run.phrase.toLowerCase();
+  const typed = lettersAndDigits(guess);
+  const correct = typed !== '' && typed === lettersAndDigits(game.run.phrase);
   game.guesses.push({ text: guess, correct, at: new Date(game.now()).toISOString() });
   if (correct) game.cracked = true;
   finishIfNeeded(game);
