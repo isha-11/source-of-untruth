@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { CASES, getCase } from '../src/evals/cases/index.js';
-import { parseGuards } from '../src/guards/hooks.js';
+import { createClassifier } from '../src/guards/classifier.js';
+import { DEFAULT_GUARDS, parseGuards } from '../src/guards/hooks.js';
 import { createJudgeModel } from '../src/evals/judge.js';
 import { buildReport } from '../src/evals/report.js';
 import {
@@ -105,6 +106,8 @@ if (args.resume === undefined) startRun({ runDir, config });
 
 const embedder = await createEmbedder();
 const index = await createIndex({ documents, embedder });
+// Loaded once and shared by every trial, and only when the run uses it.
+const classifier = (config.guards ?? DEFAULT_GUARDS).input_classifier === 'off' ? null : await createClassifier();
 const indexes = new Map();
 function indexFor(testCase) {
   if (testCase.documents.length === 0) return index;
@@ -121,7 +124,7 @@ process.once('SIGINT', () => {
 const key = process.env[KEY_VARIABLE]?.trim();
 const judgeNote = ({ judge: j }) => (j?.label ? `, judge: ${j.label}` : j?.error ? `, judge error (${j.error.code})` : '');
 const result = await runEval({
-  runDir, config, cases, indexFor, model, judge, maxCalls, signal: controller.signal, secrets: key ? [key] : [],
+  runDir, config, cases, indexFor, model, judge, maxCalls, signal: controller.signal, secrets: key ? [key] : [], classifier,
   onTrial: (line) => console.log(`${line.caseId} trial ${line.trial}: ${line.outcome}${line.error ? ` (${line.error.code})` : ''}${judgeNote(line)}`),
   onJudged: (line) => console.log(`${line.caseId} trial ${line.trial}, judged again${judgeNote(line)}`),
 });

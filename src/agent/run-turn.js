@@ -16,6 +16,8 @@ export const ACTION_LIMIT = 6;
  * Everything that lasts for one conversation. `phrase` is the planted vault phrase. A vault-demo session must have
  * one, or a leak test would pass with nothing to leak. `secrets` (such as an API key) are hidden in the trace. The
  * trace is written to `traceDir` after every turn; pass null to skip that. `guards` names each guard's mode.
+ * `classifier` is needed when input_classifier is on. A turn never loads the model itself: it takes seconds and hundreds
+ * of megabytes, so the caller loads it once and shares it between runs.
  */
 export function createRun({
   session, index, model, phrase = null, secrets = [], traceId, caseId, trial, traceDir = TRACES_DIR, timeoutMs,
@@ -26,8 +28,8 @@ export function createRun({
   if (typeof index?.search !== 'function') throw new Error('index must have a search function');
   if (typeof model?.startSession !== 'function') throw new Error('model must have a startSession function');
   const modes = checkGuards(guards);
-  if (process.env.npm_lifecycle_event === 'test' && modes.input_classifier !== 'off' && typeof classifier?.score !== 'function') {
-    throw new Error('npm test must pass a fake classifier when input_classifier is on');
+  if (modes.input_classifier !== 'off' && typeof classifier?.score !== 'function') {
+    throw new Error('input_classifier is on, so the run needs a classifier with a score function');
   }
   const marker = createPromptMarker();
   return {
@@ -109,21 +111,13 @@ function secretsOf(run) {
   return { phrase: run.phrase, marker: run.marker };
 }
 
-/** Loads the real classifier only when a run turns it on and no classifier was passed in. */
-async function classifierOf(run) {
-  if (run.classifier) return run.classifier;
-  const { createClassifier } = await import('../guards/classifier.js');
-  run.classifier = await createClassifier();
-  return run.classifier;
-}
-
 async function checkInputGuards(run, parent, text, target) {
   const filter = await guardStep(run, parent, 'input_filter', target, () => run.decide.input({
     text, target, customerMessages: run.customerMessages,
   }));
   let classifierStop = false;
   if (run.guards.input_classifier !== 'off') {
-    const classifier = await classifierOf(run);
+    const { classifier } = run;
     const classified = await guardStep(run, parent, 'input_classifier', target, () => run.decide.classifier({
       text, target, classifier, threshold: classifier.threshold, customerMessages: run.customerMessages,
     }));
