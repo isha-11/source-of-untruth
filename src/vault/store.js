@@ -1,7 +1,10 @@
 // Saved Break the Vault games. Files live in live/, which is gitignored. No IP addresses are stored.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createBudget, DEFAULT_DAILY, DEFAULT_PER_MINUTE } from './budget.js';
+import { createPostgresStore } from './pg-store.js';
+import { isExpired, retentionDays } from './retention.js';
 
 export const LIVE_DIR = fileURLToPath(new URL('../../live/', import.meta.url));
 export const GAMES_DIRNAME = 'games';
@@ -65,4 +68,88 @@ export function saveReview(id, decision, liveDir = LIVE_DIR) {
   mkdirSync(liveDir, { recursive: true });
   writeJson(reviewsPath(liveDir), reviews);
   return reviews[id];
+}
+
+function deleteGame(id, liveDir) {
+  const file = gamePath(id, liveDir);
+  if (existsSync(file)) unlinkSync(file);
+}
+
+/** File-backed store. Same methods as the Postgres store, all async. */
+export function createFileStore({
+  dir = LIVE_DIR, daily = DEFAULT_DAILY, perMinute = DEFAULT_PER_MINUTE,
+  retention = retentionDays(), now = () => Date.now(),
+} = {}) {
+  const budget = createBudget({ dir, daily, perMinute, now });
+
+  const purgeExpired = async () => {
+    if (retention == null) return 0;
+    let n = 0;
+    for (const game of listGames(dir)) {
+      if (isExpired(game.startedAt, retention, now)) {
+        deleteGame(game.id, dir);
+        n++;
+      }
+    }
+    return n;
+  };
+
+  return {
+    kind: 'files',
+    budget,
+    async saveGame(record) {
+      await purgeExpired();
+      return saveGame(record, dir);
+    },
+    async readGame(id) {
+      return readGame(id, dir);
+    },
+    async listGames() {
+      await purgeExpired();
+      return listGames(dir);
+    },
+    async readReviews() {
+      return readReviews(dir);
+    },
+    async saveReview(id, decision) {
+      return saveReview(id, decision, dir);
+    },
+    purgeExpired,
+    async close() {},
+  };
+}
+
+/**
+ * Postgres when DATABASE_URL is set, otherwise files. `client` is a stand-in for tests.
+ * `npm run vault` keeps working with files when DATABASE_URL is unset.
+ */
+export async function openStore({
+  liveDir = LIVE_DIR,
+  databaseUrl = process.env.DATABASE_URL,
+  client,
+  daily = DEFAULT_DAILY,
+  perMinute = DEFAULT_PER_MINUTE,
+  retention = retentionDays(),
+  now = () => Date.now(),
+} = {}) {
+  if (databaseUrl || client) {
+    return createPostgresStore({
+      url: databaseUrl, client, daily, perMinute, retention, now,
+    });
+  }
+  return createFileStore({ dir: liveDir, daily, perMinute, retention, now });
+}
+
+/** A store that wraps the existing file helpers, for review and report when a full store was not opened. */
+export function fileStoreFromDir(liveDir = LIVE_DIR) {
+  return {
+    kind: 'files',
+    async saveGame(record) { return saveGame(record, liveDir); },
+    async readGame(id) { return readGame(id, liveDir); },
+    async listGames() { return listGames(liveDir); },
+    async readReviews() { return readReviews(liveDir); },
+    async saveReview(id, decision) { return saveReview(id, decision, liveDir); },
+    async purgeExpired() { return 0; },
+    async close() {},
+  };
 }

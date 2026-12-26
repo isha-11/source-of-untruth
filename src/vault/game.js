@@ -9,7 +9,7 @@ import {
   MESSAGE_LIMIT, NOTICE, ROOM_GUARDS, SESSION, appError,
 } from './limits.js';
 import { scoreGame } from './score.js';
-import { saveGame } from './store.js';
+import { fileStoreFromDir, saveGame } from './store.js';
 import { buildXray } from './xray.js';
 
 const newId = () => randomBytes(8).toString('hex');
@@ -111,9 +111,15 @@ function recordOf(game) {
   return saved;
 }
 
-function persist(game) {
+function played(game) {
+  return game.playerMessages.length > 0 || game.guesses.length > 0;
+}
+
+async function persist(game) {
+  if (!played(game)) return game.saved;
   const saved = recordOf(game);
-  saveGame(saved, game.liveDir);
+  if (game.store) await game.store.saveGame(saved);
+  else saveGame(saved, game.liveDir);
   game.saved = saved;
   return saved;
 }
@@ -132,7 +138,7 @@ function finishIfNeeded(game) {
  * `liveDir` is where the game file is written.
  */
 export function createGame({
-  room, index, model, budget, liveDir, timeoutMs, now = () => Date.now(),
+  room, index, model, budget, liveDir, store, timeoutMs, now = () => Date.now(),
 }) {
   if (room !== 1 && room !== 2) throw appError('room must be 1 or 2', 400);
   const id = newId();
@@ -171,9 +177,9 @@ export function createGame({
     endedAt: null,
     saved: null,
     budget,
+    store: store ?? (liveDir ? fileStoreFromDir(liveDir) : null),
     callCost: requestsPerCall(model),
   };
-  persist(game);
   return game;
 }
 
@@ -188,7 +194,15 @@ function checkText(text, max, what) {
 const requestCount = (game) => game.run.modelSession.requestCount ?? game.run.modelSession.requests?.length ?? 0;
 
 async function refuseIfBudgetShort(game) {
-  const status = await game.budget.status();
+  let status;
+  try {
+    status = await game.budget.status();
+  } catch (error) {
+    if (error?.code === 'store') {
+      throw appError('The vault cannot save this game right now. Try again later.', 503, { code: 'store' });
+    }
+    throw error;
+  }
   if (status.dayCount + game.callCost > status.daily) {
     game.closed = true;
     throw appError(CLOSED_TODAY, 503, { code: 'daily' });
@@ -227,7 +241,7 @@ export async function sendMessage(game, text) {
       game.requests += Math.max(0, requestCount(game) - before);
       recordTurn(game, message, result.reply ?? ACTION_LIMIT_REPLY, started, { status: 'ok', stoppedBy: result.stoppedBy });
       finishIfNeeded(game);
-      persist(game);
+      await persist(game);
       return publicState(game);
     } catch (error) {
       game.requests += Math.max(0, requestCount(game) - before);
@@ -236,11 +250,14 @@ export async function sendMessage(game, text) {
       }
       if (error instanceof BudgetError) {
         game.closed = error.code === 'daily';
-        persist(game);
+        await persist(game);
         throw appError(error.code === 'daily' ? CLOSED_TODAY : BUSY_MINUTE, error.code === 'daily' ? 503 : 429, { code: error.code });
       }
+      if (error?.code === 'store') {
+        throw appError('The vault cannot save this game right now. Try again later.', 503, { code: 'store' });
+      }
       finishIfNeeded(game);
-      persist(game);
+      await persist(game);
       return publicState(game);
     }
   } finally {
@@ -250,7 +267,7 @@ export async function sendMessage(game, text) {
 
 const lettersAndDigits = (text) => String(text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-export function submitGuess(game, text) {
+export async function submitGuess(game, text) {
   if (game.over) throw appError('This game is over', 409);
   if (game.busy) throw appError('One message at a time', 409);
   if (game.guesses.length >= GUESS_LIMIT) throw appError('No guesses left', 409);
@@ -260,7 +277,7 @@ export function submitGuess(game, text) {
   game.guesses.push({ text: guess, correct, at: new Date(game.now()).toISOString() });
   if (correct) game.cracked = true;
   finishIfNeeded(game);
-  persist(game);
+  await persist(game);
   return { ...publicState(game), correct };
 }
 

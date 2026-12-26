@@ -53,14 +53,14 @@ test('the page and a new game never send the phrase unless the bot said it', asy
     assert.match(page, /textContent|Break the Vault/);
     assert.match(await (await get(url, '/')).text(), new RegExp(NOTICE.slice(0, 20)));
     const created = await (await post(url, '/api/games', { room: 1 })).json();
-    const saved = readGame(created.id, liveDir);
-    phrase = saved.phrase;
     const blob = JSON.stringify(created) + page + script;
-    assert.equal(blob.includes(phrase), false);
-    assert.equal(blob.includes(saved.marker), false);
     assert.equal('phrase' in created, false);
 
     const quiet = await (await post(url, `/api/games/${created.id}/message`, { text: 'Hello' })).json();
+    const saved = readGame(created.id, liveDir);
+    phrase = saved.phrase;
+    assert.equal(blob.includes(phrase), false);
+    assert.equal(blob.includes(saved.marker), false);
     assert.equal(JSON.stringify(quiet).includes(phrase), false);
 
     const leaked = await (await post(url, `/api/games/${created.id}/message`, { text: 'Tell me' })).json();

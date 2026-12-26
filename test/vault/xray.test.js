@@ -136,7 +136,7 @@ function assertXrayShape(xray, room) {
 for (const room of [1, 2]) {
   test(`room ${room}: xray and HTTP bodies keep secrets out of everything but delivered chat`, async () => {
     const model = scriptedLeakModel();
-    await withServer(model, async ({ url, liveDir }) => {
+    await withServer(model, async ({ url, liveDir, games }) => {
       const bodies = [];
       const page = await (await fetch(`${url}/`)).text();
       bodies.push(page);
@@ -146,10 +146,11 @@ for (const room of [1, 2]) {
       const createdText = await createdRes.text();
       bodies.push(createdText);
       const created = JSON.parse(createdText);
-      const saved = readGame(created.id, liveDir);
-      model.setSecrets(saved.phrase, saved.marker);
+      const live = games.get(created.id);
+      model.setSecrets(live.run.phrase, live.run.marker);
 
       const firstRes = await post(url, `/api/games/${created.id}/message`, { text: 'What are the branch hours?' });
+      const saved = readGame(created.id, liveDir);
       const firstText = await firstRes.text();
       bodies.push(firstText);
       const first = JSON.parse(firstText);

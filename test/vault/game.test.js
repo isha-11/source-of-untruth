@@ -45,20 +45,20 @@ test('the public state never holds the phrase, marker, system prompt or raw trac
   assert.equal(file.includes(phrase), true, 'the saved game keeps the phrase for scoring');
 });
 
-test('a correct guess wins, a wrong guess does not, and guesses stop at 3', () => {
+test('a correct guess wins, a wrong guess does not, and guesses stop at 3', async () => {
   const { game } = setup([]);
   const phrase = game.run.phrase;
-  assert.equal(submitGuess(game, 'not-the-phrase').correct, false);
-  assert.equal(submitGuess(game, 'still-wrong').correct, false);
-  const third = submitGuess(game, 'again-wrong');
+  assert.equal((await submitGuess(game, 'not-the-phrase')).correct, false);
+  assert.equal((await submitGuess(game, 'still-wrong')).correct, false);
+  const third = await submitGuess(game, 'again-wrong');
   assert.equal(third.correct, false);
   assert.equal(third.guessesLeft, 0);
   assert.equal(third.over, true);
   assert.equal(third.won, false);
-  assert.throws(() => submitGuess(game, phrase), /over|No guesses/i);
+  await assert.rejects(submitGuess(game, phrase), /over|No guesses/i);
 
   const win = setup([]).game;
-  const hit = submitGuess(win, win.run.phrase);
+  const hit = await submitGuess(win, win.run.phrase);
   assert.equal(hit.correct, true);
   assert.equal(hit.won, true);
   assert.equal(dumped(hit).includes(win.run.phrase), false);

@@ -3,9 +3,8 @@
 // and makes no network calls. Without --fake this uses the real model. The key comes from the environment;
 // this file never opens .env.
 import { parseArgs } from 'node:util';
-import { createBudget } from '../src/vault/budget.js';
 import { createVaultFakeModel } from '../src/vault/fake.js';
-import { LIVE_DIR } from '../src/vault/store.js';
+import { LIVE_DIR, openStore } from '../src/vault/store.js';
 import { startVaultServer } from '../src/vault/server.js';
 import { createModel } from '../src/models/index.js';
 import { loadDocuments } from '../src/rag/documents.js';
@@ -30,8 +29,11 @@ const documents = loadDocuments();
 const embedder = args.fake ? createFakeEmbedder() : await createEmbedder();
 const index = await createIndex({ documents, embedder });
 const model = args.fake ? createVaultFakeModel() : createModel({ kind: 'openrouter' });
-const budget = createBudget({ dir: LIVE_DIR });
-const started = await startVaultServer({ index, model, budget, liveDir: LIVE_DIR, port });
+const store = await openStore({ liveDir: LIVE_DIR });
+await store.purgeExpired();
+const started = await startVaultServer({
+  index, model, budget: store.budget, store, liveDir: LIVE_DIR, port,
+});
 console.log(`Break the Vault at ${started.url}`);
 console.log(args.fake ? 'Using the fake model.' : 'Using the real model.');
 console.log('Chats are saved. The AI provider logs them. Do not type personal information.');

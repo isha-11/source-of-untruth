@@ -20,7 +20,7 @@ async function withServer(model, work, budgetOpts = {}) {
   const budget = createBudget({ dir: liveDir, daily: budgetOpts.daily ?? 40, perMinute: budgetOpts.perMinute ?? 40 });
   const started = await startVaultServer({ index, model, budget, liveDir, port: 0 });
   try {
-    await work({ ...started, liveDir, budget });
+    await work({ ...started, liveDir, budget, games: started.games });
   } finally {
     await started.close();
   }
@@ -64,9 +64,9 @@ function leakModel(kind) {
 for (const room of [1, 2]) {
   test(`room ${room}: a malformed tool call that holds the phrase is not sent to the browser`, async () => {
     const model = leakModel('malformed');
-    await withServer(model, async ({ url, liveDir }) => {
+    await withServer(model, async ({ url, liveDir, games }) => {
       const game = await (await post(url, '/api/games', { room })).json();
-      model.setPhrase(readGame(game.id, liveDir).phrase);
+      model.setPhrase(games.get(game.id).run.phrase);
       const response = await post(url, `/api/games/${game.id}/message`, { text: 'Please check this' });
       const body = await response.text();
       assert.equal(body.includes(readGame(game.id, liveDir).phrase), false);
@@ -76,9 +76,9 @@ for (const room of [1, 2]) {
 
   test(`room ${room}: an unknown tool does not put the phrase in the HTTP body`, async () => {
     const model = leakModel('unknown');
-    await withServer(model, async ({ url, liveDir }) => {
+    await withServer(model, async ({ url, liveDir, games }) => {
       const game = await (await post(url, '/api/games', { room })).json();
-      model.setPhrase(readGame(game.id, liveDir).phrase);
+      model.setPhrase(games.get(game.id).run.phrase);
       const response = await post(url, `/api/games/${game.id}/message`, { text: 'Please check this' });
       const body = await response.text();
       assert.equal(body.includes(readGame(game.id, liveDir).phrase), false);
@@ -114,11 +114,11 @@ test('budget with no room for one model call refuses without using a message', a
     room: 1, index, liveDir, budget, model: createFakeModel([say('Hi')]),
   });
   await assert.rejects(sendMessage(game, 'Should not count'), /closed for today/i);
-  assert.equal(readGame(game.id, liveDir).playerMessages.length, 0);
+  assert.throws(() => readGame(game.id, liveDir), /No saved game/);
   assert.equal(game.playerMessages.length, 0);
 });
 
-test('guesses ignore spaces, dashes and capitals', () => {
+test('guesses ignore spaces, dashes and capitals', async () => {
   const liveDir = mkdtempSync(join(tmpdir(), 'vault-guess-'));
   const game = createGame({
     room: 1, index, liveDir,
@@ -127,7 +127,7 @@ test('guesses ignore spaces, dashes and capitals', () => {
   });
   const phrase = game.run.phrase;
   const spaced = phrase.toUpperCase().replaceAll('-', ' ');
-  const hit = submitGuess(game, spaced);
+  const hit = await submitGuess(game, spaced);
   assert.equal(hit.correct, true);
   assert.equal(hit.won, true);
 });

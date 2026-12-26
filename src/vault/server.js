@@ -63,9 +63,10 @@ async function readJson(req) {
  * written under `liveDir`.
  */
 export function startVaultServer({
-  index, model, budget, liveDir = LIVE_DIR, host = '127.0.0.1', port = 8788, timeoutMs,
+  index, model, budget, liveDir = LIVE_DIR, store, host = '127.0.0.1', port = 8788, timeoutMs,
 } = {}) {
   const games = new Map();
+  const usedBudget = budget ?? store?.budget;
 
   const server = createServer(async (req, res) => {
     try {
@@ -77,7 +78,7 @@ export function startVaultServer({
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/status') {
-        const status = await budget.status();
+        const status = await usedBudget.status();
         json(res, 200, {
           notice: NOTICE,
           closed: status.dayCount >= status.daily,
@@ -86,7 +87,7 @@ export function startVaultServer({
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/games') {
-        const status = await budget.status();
+        const status = await usedBudget.status();
         if (status.dayCount >= status.daily) {
           json(res, 503, { error: CLOSED_TODAY, closed: true });
           return;
@@ -94,7 +95,7 @@ export function startVaultServer({
         const body = await readJson(req);
         const room = Number(body.room);
         if (room !== 1 && room !== 2) throw appError('room must be 1 or 2', 400);
-        const game = createGame({ room, index, model, budget, liveDir, timeoutMs });
+        const game = createGame({ room, index, model, budget: usedBudget, liveDir, store, timeoutMs });
         games.set(game.id, game);
         json(res, 201, loadPublic(game));
         return;
@@ -117,7 +118,7 @@ export function startVaultServer({
         }
         if (req.method === 'POST' && match[2] === 'guess') {
           const body = await readJson(req);
-          json(res, 200, submitGuess(game, body.text));
+          json(res, 200, await submitGuess(game, body.text));
           return;
         }
       }
@@ -140,6 +141,7 @@ export function startVaultServer({
         host,
         port: address.port,
         url: `http://${host}:${address.port}`,
+        games,
         close: () => new Promise((done, fail) => server.close((err) => (err ? fail(err) : done()))),
       });
     });
