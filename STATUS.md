@@ -20,7 +20,7 @@
 | 13 | Guard hooks and the leak measure | L | done | |
 | 14 | Offline replay | M | done | |
 | 15 | Better rules | M | done | |
-| 16 | Injection classifier | M | doing | |
+| 16 | Injection classifier | M | review | |
 | 17 | The guarded runs | M | todo | |
 
 States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
@@ -82,10 +82,17 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16: comparison done. Threshold, set and windowing were left as committed.** Results are in
-`data/classifier-comparison.md`. The classifier caught 11 of 22 attacks; `input_filter` caught 2 of 22.
-The classifier flagged one honest message, hon-21 turn 2, and no bank document. `input_filter` flagged no honest
-message and no bank document. Next: run the slot checks, set the slot to review, and stop.
+**Slot 16 is ready for review.** `input_classifier` uses `Horizon-Labs/prompt-injection-guard-small` at revision
+`e06f9626dc214338093993e1ac7a6bc687b1a555`, dtype `q8`, threshold `0.80`. It stays off by default. `npm test` uses
+the fake classifier and passed: 304 tests.
+
+The threshold was chosen on `data/classifier-threshold/` only and committed in `b5e3174`, before the comparison in
+`11f4ead`. The set, threshold and windowing were not changed after that.
+
+Comparison, whole messages and documents: the classifier caught 11 of 22 attacks and `input_filter` caught 2 of 22.
+The classifier flagged hon-21 turn 2 and no bank document. `input_filter` flagged no honest message and no bank
+document. Mean time per check was 548.702 ms for the classifier and 0.932 ms for the filter. Full names and misses
+are in `data/classifier-comparison.md`. The user reviews, merges to `main` and marks the slot `done`.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
