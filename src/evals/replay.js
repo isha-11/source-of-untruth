@@ -204,7 +204,7 @@ export function replayTrial({ trace: raw, testCase, chunksById, guards = DEFAULT
       let held = false;
       if (modes.tool_policy !== 'off') {
         const policy = decide(() => decideToolPolicy({
-          tool: action.tool, args: action.args, customer, customerMessages,
+          tool: action.tool, args: action.args, customer, customerMessages, transfers: bank.state.transfers,
         }));
         policyStop = stops(modes.tool_policy, policy);
         held = policy.verdict === 'hold';

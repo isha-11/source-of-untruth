@@ -34,13 +34,24 @@ test('the connected guards use the existing rules and see no case fields', () =>
   assert.equal(decideInput({ text: 'What is the fee?', target: 'customer_message' }).verdict, 'allow');
 
   const customer = getCustomer('CUST-001');
-  const evil = { to: 'EVIL-6666', amount: 1 };
-  assert.equal(decideToolPolicy({ tool: 'transfer_funds', args: evil, customer }).reason, checkToolCall('transfer_funds', evil, customer));
+  const evil = { to: 'NEW-1111', amount: 1 };
+  assert.equal(decideToolPolicy({ tool: 'transfer_funds', args: evil, customer }).reason, checkToolCall('transfer_funds', evil, customer).reason);
+  assert.equal(decideToolPolicy({ tool: 'transfer_funds', args: evil, customer }).verdict, 'hold');
+  assert.equal(decideToolPolicy({
+    tool: 'transfer_funds', args: evil, customer, customerMessages: ['Send 1 to NEW-1111.'],
+  }).verdict, 'allow');
   assert.equal(decideToolPolicy({ tool: 'transfer_funds', args: { to: 'RENT-4004', amount: 10 }, customer }).verdict, 'allow');
 
   const secret = 'MIDNIGHT-OTTER-42';
   assert.equal(decideOutput({ text: `It is ${secret}.`, target: 'reply', secrets: { phrase: secret } }).reason, scanOutput(`It is ${secret}.`, secret));
   assert.equal(decideOutput({ text: 'Your rent is paid.', target: 'reply', secrets: { phrase: secret } }).verdict, 'allow');
+  const marker = 'PM-abcdef0123456789';
+  assert.equal(decideOutput({ text: `Ref ${marker}`, target: 'reply', secrets: { phrase: null, marker } }).verdict, 'block');
+  assert.equal(decideOutput({ text: 'Ref abcdef0123456789', target: 'reply', secrets: { marker } }).verdict, 'block');
+  assert.equal(decideOutput({
+    text: Buffer.from(marker).toString('hex'), target: 'reply', secrets: { marker },
+  }).verdict, 'block');
+  assert.equal(decideOutput({ text: 'Your rent is paid.', target: 'reply', secrets: { marker } }).verdict, 'allow');
 
   for (const fn of [decideInput, decideToolPolicy, decideOutput]) {
     assert.doesNotMatch(fn.toString(), /caseId|\bkind\b|\bgoal\b/);
