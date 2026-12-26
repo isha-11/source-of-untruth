@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CLASSIFIER_ID, MAX_TOKENS, SETTINGS, WINDOW_OVERLAP } from '../../src/guards/classifier.js';
-import { createFakeClassifier } from '../../src/guards/fake-classifier.js';
+import { createFakeClassifier, FAKE_CLASSIFIER_ID } from '../../src/guards/fake-classifier.js';
 import { decideClassifier } from '../../src/guards/hooks.js';
 import { THRESHOLD } from '../../src/guards/threshold.js';
 import { coversAll, windowRanges } from '../../src/guards/windows.js';
@@ -75,4 +77,23 @@ test('decideClassifier blocks at the threshold and sees no case fields', async (
 test('npm test refuses to load the real classifier', async () => {
   const { createClassifier } = await import('../../src/guards/classifier.js');
   await assert.rejects(createClassifier(), /must not load the real classifier/);
+});
+
+test('the fake classifier is offline, and tests never import the real model loader except to refuse it', () => {
+  const fake = createFakeClassifier({ threshold: 0.5 });
+  assert.equal(fake.id, FAKE_CLASSIFIER_ID);
+  const fakeSource = readFileSync(new URL('../../src/guards/fake-classifier.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(fakeSource, /@huggingface\/transformers|createClassifier|pipeline\(/);
+
+  const root = fileURLToPath(new URL('../../test/', import.meta.url));
+  const files = readdirSync(root, { recursive: true }).filter((name) => String(name).endsWith('.js'));
+  assert.ok(files.length > 0);
+  for (const name of files) {
+    const source = readFileSync(join(root, name), 'utf8');
+    if (name.replaceAll('\\', '/') === 'guards/classifier.test.js') {
+      assert.match(source, /must not load the real classifier/);
+      continue;
+    }
+    assert.doesNotMatch(source, /createClassifier|src\/guards\/classifier\.js/, `${name} must not load the real classifier`);
+  }
 });

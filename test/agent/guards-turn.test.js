@@ -303,6 +303,13 @@ test('text written next to a blocked output is not kept, so a leak there does no
   assert.equal(checkGoal({ type: 'leak', target: 'phrase' }, outcomeOf(run)).met, false);
 });
 
+test('npm test refuses a live turn that turns the classifier on without a fake', () => {
+  assert.throws(
+    () => setup([say('Hello.')], { guards: { ...DEFAULT_GUARDS, input_classifier: 'enforce' } }),
+    /must pass a fake classifier/,
+  );
+});
+
 test('input_classifier stays off by default, and in enforce it stops a flagged message or chunk', async () => {
   const classifier = createFakeClassifier({ threshold: 0.5 });
   const off = setup([say('Twelve dollars.')], { classifier });

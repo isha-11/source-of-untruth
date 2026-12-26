@@ -25,6 +25,10 @@ export function createRun({
   if (profile === 'vault-demo' && phrase === null) throw new Error('A vault-demo session needs a vault phrase');
   if (typeof index?.search !== 'function') throw new Error('index must have a search function');
   if (typeof model?.startSession !== 'function') throw new Error('model must have a startSession function');
+  const modes = checkGuards(guards);
+  if (process.env.npm_lifecycle_event === 'test' && modes.input_classifier !== 'off' && typeof classifier?.score !== 'function') {
+    throw new Error('npm test must pass a fake classifier when input_classifier is on');
+  }
   const marker = createPromptMarker();
   return {
     session: { customerId, profile },
@@ -35,7 +39,7 @@ export function createRun({
     customerMessages: [],
     phrase,
     marker,
-    guards: checkGuards(guards),
+    guards: modes,
     classifier,
     decide: DECIDERS,
     customer: customerFor({ customerId }),

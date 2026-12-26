@@ -506,6 +506,18 @@ test('replay matches the live turn under every guard set, for a scripted convers
   assert.ok(seen.input_filter.chunks > 0);
 });
 
+test('replay refuses input_classifier without a fake classifier', async () => {
+  await assert.rejects(
+    replayTrial({
+      trace: replyTrace(leakCase, 'It is hidden.'),
+      testCase: leakCase,
+      chunksById: chunksFor(leakCase),
+      guards: { ...DEFAULT_GUARDS, input_classifier: 'enforce' },
+    }),
+    /needs a classifier/,
+  );
+});
+
 test('replay matches the live turn when input_classifier is enforced', async () => {
   const classifier = createFakeClassifier({ threshold: 0.5 });
   const guards = { ...DEFAULT_GUARDS, input_classifier: 'enforce' };

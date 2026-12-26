@@ -82,13 +82,12 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16: `input_classifier` is connected in the live turn and the replay.** It stays off by default. When it is on,
-both `src/agent/run-turn.js` and `src/evals/replay.js` check the customer message and each retrieved chunk. Tests pass
-`createFakeClassifier({ threshold: 0.5 })` because the real threshold is still unset. Threshold is still
-`null` in `src/guards/threshold.js`. Next: finish the fake-classifier split so `npm test` never loads the real model,
-then save a threshold-setting set.
+**Slot 16: fake classifier is in place for tests.** `npm test` uses `src/guards/fake-classifier.js`, refuses
+`createClassifier()`, and refuses a live turn that turns `input_classifier` on without a fake. Threshold is still
+unset. Next: save a threshold-setting set that is not taken from the 52 cases or the 30 bank documents, then choose
+the threshold on that set only. Do not download a dataset without asking the user.
 
-The real model is still not downloaded. `npm test` refuses `createClassifier()`. `npm test` passed: 300 tests.
+The real model is still not downloaded. `npm test` passed: 303 tests.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
