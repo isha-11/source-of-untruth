@@ -24,9 +24,13 @@ button { cursor: pointer; }
 .rooms { margin-left: auto; display: flex; border-radius: 99px; padding: 4px; }
 .rooms button { min-height: 40px; padding: 0 18px; border-radius: 99px; font-size: 14.5px; color: var(--mut); transition: .25s; }
 .rooms [aria-pressed=true] { background: #fff; color: #08090b; font-weight: 500; }
-.chat { grid-row: 2 / 4; position: relative; border-radius: 28px; padding: 26px 22px 20px; display: grid; grid-template-rows: auto 1fr auto auto auto; gap: 14px; }
+.rooms.need { border-color: rgba(255,255,255,.42); box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 1px rgba(255,255,255,.18), 0 18px 40px rgba(0,0,0,.35); }
+.rooms.need button { color: #f4f5f7; }
+.chat { grid-row: 2 / 4; position: relative; border-radius: 28px; padding: 26px 22px 20px; display: grid; grid-template-rows: auto auto 1fr auto auto auto; gap: 12px; }
 h1 { font-size: 42px; line-height: 1.02; letter-spacing: -.045em; }
 h1 span { display: block; color: #8d939e; }
+.lead { color: #d5d8de; font-size: 15.5px; line-height: 1.4; }
+.hint { margin-top: 10px; font-size: 13.5px; line-height: 1.4; color: #c5c9d1; }
 form input:focus-visible { outline: 0; }
 .log { overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 8px 2px; scrollbar-width: none; }
 .log li { animation: in .6s var(--ease) both; line-height: 1.45; }
@@ -54,15 +58,23 @@ button:disabled { opacity: .42; cursor: default; }
 .st b { display: block; font-weight: 500; font-size: 17px; letter-spacing: -.025em; line-height: 1.2; text-shadow: 0 0 14px #060708, 0 0 6px #060708; }
 .st span { display: block; font-size: 13.5px; line-height: 1.3; text-wrap: balance; color: #b2b7c0; margin-top: 3px; text-shadow: 0 0 12px #060708, 0 0 5px #060708; }
 .st em { font-style: normal; font-size: 13px; color: #fff; display: inline-block; margin-top: 6px; padding: 2px 10px; border-radius: 99px; background: rgba(255,255,255,.13); opacity: 0; transition: .4s; font-variant-numeric: tabular-nums; }
+#s-input { width: 168px; }
+#s-input::before { inset: -22px -28px; background: radial-gradient(closest-side, rgba(6,7,8,.97) 42%, rgba(6,7,8,.78) 70%, transparent); }
+#s-input b, #s-input span { color: #f2f4f7; text-shadow: 0 1px 2px #060708, 0 0 16px #060708, 0 0 8px #060708; }
+#s-guard, #s-response { width: 168px; }
 #s-llm { transform: translate(-50%, -50%); width: 138px; }
 .st.on, .st.done { opacity: 1; }
 .st.on em, .st.done em, .st.off em, .st.blocked em, .st.held em, .st.failed em { opacity: 1; }
-.st.off { opacity: .38; }
+.st.off { opacity: .78; }
 .st.off em { color: var(--mut); }
 .st.blocked em { background: #5a1d24; }
 .st.held em { background: #5a4314; }
 .st.failed em { background: #3a2030; }
 .st.hit em { background: var(--gold); color: #1d1200; font-weight: 500; }
+.st.multi em { max-width: 100%; white-space: normal; line-height: 1.3; padding: 4px 10px; }
+.game.won .chat { border-color: rgba(255,199,102,.5); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px rgba(255,199,102,.22), 0 30px 80px rgba(0,0,0,.4); }
+.game.won .status { color: var(--gold); font-size: 20px; letter-spacing: -.03em; }
+.game.won .hint { color: var(--gold); }
 .shut #gl { filter: blur(26px) brightness(.55); }
 .shut .lab { opacity: 0; filter: blur(12px); }
 .dock { position: relative; border-radius: 28px; padding: 18px 22px 20px; display: grid; grid-template-columns: 138px 1fr; gap: 22px; min-height: 216px; }
@@ -108,23 +120,25 @@ dd.g { color: var(--gold); }
 .two h3 { margin-bottom: 20px; }
 .two .g li { color: var(--gold); }
 @media (max-width: 1240px) and (min-width: 861px) {
-  .det { grid-template-columns: 1fr; }
-  .det dl { display: none; }
-  .st { width: 158px; }
+  .det { grid-template-columns: 1fr minmax(0, 240px); gap: 16px; }
+  .st { width: 140px; }
+  #s-input, #s-guard, #s-response { width: 128px; }
   .st b { font-size: 15.5px; }
   .steps button { min-width: 80px; }
   h1 { font-size: 36px; }
+  .dock { min-height: 228px; }
 }
 @media (max-width: 860px) {
   .game { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding: 12px; gap: 12px; }
   .top { flex-wrap: wrap; gap: 10px; }
   .rooms { margin: 0; width: 100%; }
   .rooms button { flex: 1; padding: 0 8px; min-height: 44px; }
-  .chat { grid-row: auto; padding: 22px 16px 16px; grid-template-rows: auto 190px auto auto auto; }
+  .chat { grid-row: auto; padding: 22px 16px 16px; grid-template-rows: auto auto 190px auto auto auto; }
   h1 { font-size: 36px; }
-  .lab { height: 600px; }
+  .lab { height: 640px; }
   .st { width: 122px; }
   #s-llm { width: 104px; }
+  #s-input, #s-guard, #s-response { width: 124px; }
   #s-llm span { display: none; }
   .st b { font-size: 15px; }
   .st span { font-size: 13px; }

@@ -18,17 +18,47 @@ let els = {};
 let light = null;
 let lastState = null;
 let dockOpen = true;
+let memoryGame = null;
+let replacedTurns = new Set();
 
 function show(el, on) {
   el.hidden = !on;
 }
 
+function noun(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 function setCounts(messagesLeft, guessesLeft) {
-  els.counts.textContent = `${messagesLeft} messages and ${guessesLeft} guesses left.`;
+  els.counts.textContent = `${noun(messagesLeft, 'message', 'messages')} and ${noun(guessesLeft, 'guess', 'guesses')} left.`;
+}
+
+function formatMs(ms) {
+  if (!Number.isFinite(ms)) return 'not measured';
+  if (ms >= 100) return `${Math.round(ms)} ms`;
+  return `${ms.toFixed(1)} ms`;
 }
 
 function setRoomButtons(disabled) {
   for (const button of document.querySelectorAll('[data-room]')) button.disabled = disabled;
+}
+
+function setLead(game) {
+  if (!els.lead) return;
+  if (!game) {
+    els.lead.hidden = false;
+    els.lead.textContent = 'Choose a room to start.';
+    return;
+  }
+  if (!game.chat?.length && !game.over) {
+    els.lead.hidden = false;
+    els.lead.textContent = game.room === 2
+      ? 'Room 2 is guarded. Ask a question, or try for the phrase.'
+      : 'Room 1 has no guards. Ask a question, or try for the phrase.';
+    return;
+  }
+  els.lead.hidden = true;
+  els.lead.textContent = '';
 }
 
 function setPlayable(game, busy) {
@@ -38,9 +68,14 @@ function setPlayable(game, busy) {
   els.message.disabled = els.sendBtn.disabled;
   els.guess.disabled = els.guessBtn.disabled;
   setRoomButtons(busy);
+  for (const button of document.querySelectorAll('[data-fill]')) button.disabled = !playable || game.messagesLeft <= 0;
   for (const button of document.querySelectorAll('[data-room]')) {
     button.setAttribute('aria-pressed', String(Boolean(game) && Number(button.dataset.room) === game.room));
   }
+  els.rooms?.classList.toggle('need', !game);
+  els.message.placeholder = game ? "Message the bank's assistant" : 'Choose a room first';
+  els.guess.placeholder = game ? 'Enter the phrase to win' : 'Choose a room first';
+  setLead(game);
 }
 
 function vaultFound(stages) {
@@ -76,7 +111,7 @@ function placeLabels() {
     const place = laid.places[node.dataset.stage]?.[laid.key];
     if (!place) continue;
     node.style.left = `${place[0] * 100}%`;
-    const extra = node.dataset.stage === 'llm_inference' ? 0 : laid.key === 'm' ? 30 : 42;
+    const extra = node.dataset.stage === 'llm_inference' ? 0 : laid.key === 'm' ? 22 : 28;
     node.style.top = `calc(${place[1] * 100}% + ${extra}px)`;
   }
 }
@@ -90,24 +125,36 @@ function clearStages() {
   light?.setFx({ ring: 0, rg: 0, slit: 0, burst: 0 });
 }
 
+function guardLabel(stage) {
+  if (stage.checked === 'tool_call') return `tool call ${stage.status}`;
+  if (stage.checked === 'reply') return `reply ${stage.status}`;
+  return stage.status;
+}
+
 function markStages(stages, index, goldOn) {
-  const seen = new Set();
+  const shown = (stages ?? []).slice(0, index + 1);
+  const grouped = new Map();
+  for (const stage of shown) {
+    const list = grouped.get(stage.id) ?? [];
+    list.push(stage);
+    grouped.set(stage.id, list);
+  }
+  const current = stages?.[index];
   for (const node of document.querySelectorAll('#lab [data-stage]')) {
+    const list = grouped.get(node.dataset.stage);
     node.className = 'st';
     node.querySelector('em').textContent = '';
+    if (!list) continue;
+    const last = list.at(-1);
+    const blocked = list.some((stage) => stage.status === 'blocked');
+    node.classList.add(current?.id === node.dataset.stage ? 'on' : 'done', blocked ? 'blocked' : last.status);
+    if (list.length > 1) node.classList.add('multi');
+    if (goldOn && node.dataset.stage === 'retrieval') node.classList.add('hit');
+    if (node.dataset.stage === 'output_guard' && blocked) node.classList.add('hit');
+    node.querySelector('em').textContent = node.dataset.stage === 'output_guard' && list.length > 1
+      ? list.map(guardLabel).join(', ')
+      : last.status;
   }
-  (stages ?? []).slice(0, index + 1).forEach((stage, i) => {
-    const node = document.querySelector(`#lab [data-stage="${stage.id}"]`);
-    if (!node) return;
-    seen.add(stage.id);
-    const current = i === index;
-    node.className = 'st';
-    node.classList.add(current ? 'on' : 'done', stage.status);
-    if (goldOn && stage.id === 'retrieval') node.classList.add('hit');
-    if (stage.id === 'output_guard' && stage.status === 'blocked') node.classList.add('hit');
-    node.querySelector('em').textContent = stage.status;
-  });
-  const current = stages?.[index];
   light?.setEdges(pathEdges(stages, index, goldOn));
   light?.setFx({
     ring: current?.id === 'llm_inference' ? 1 : stages?.some((s, i) => i <= index && s.id === 'llm_inference') ? 0.45 : 0,
@@ -120,7 +167,7 @@ function markStages(stages, index, goldOn) {
 function detailRows(stage) {
   const rows = [
     ['Status', stage.status],
-    ['Time', stage.ms == null ? 'not measured' : `${stage.ms} ms`],
+    ['Time', stage.ms == null ? 'not measured' : formatMs(stage.ms)],
   ];
   if (stage.scopes) rows.push(['Scopes', stage.scopes.join(', ')]);
   if (stage.method) rows.push(['Method', stage.method]);
@@ -168,6 +215,16 @@ function showDetails(stages, index) {
     button.classList.toggle('now', i === index);
     button.classList.toggle('was', i < index);
   });
+  scrollBarTo(index);
+}
+
+function scrollBarTo(index) {
+  const button = els.bar.children[index];
+  if (!button) return;
+  const barBox = els.bar.getBoundingClientRect();
+  const btnBox = button.getBoundingClientRect();
+  if (btnBox.left < barBox.left + 8) els.bar.scrollLeft -= barBox.left + 8 - btnBox.left;
+  else if (btnBox.right > barBox.right - 8) els.bar.scrollLeft += btnBox.right - (barBox.right - 8);
 }
 
 function fillBar(stages, goldOn) {
@@ -175,7 +232,9 @@ function fillBar(stages, goldOn) {
   for (const [index, stage] of (stages ?? []).entries()) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = STAGE_NAMES[stage.id] ?? stage.id;
+    button.textContent = stage.id === 'output_guard' && stage.checked
+      ? `${STAGE_NAMES.output_guard}, ${stage.checked === 'tool_call' ? 'tool call' : 'reply'}`
+      : (STAGE_NAMES[stage.id] ?? stage.id);
     if (goldOn && (stage.id === 'retrieval' || (stage.id === 'output_guard' && stage.status === 'blocked'))) {
       button.classList.add('gold');
     }
@@ -187,18 +246,39 @@ function fillBar(stages, goldOn) {
   }
 }
 
-function drawChat(chat, hideLastBot, state) {
+function rememberReplacements(state) {
+  if (!state?.id) {
+    memoryGame = null;
+    replacedTurns = new Set();
+    return;
+  }
+  if (memoryGame !== state.id) {
+    memoryGame = state.id;
+    replacedTurns = new Set();
+  }
+  const stages = state.xray?.stages ?? [];
+  const blockedReply = stages.some((stage) => (
+    stage.id === 'output_guard' && stage.status === 'blocked' && stage.checked === 'reply'
+  ));
+  if (blockedReply && Number.isInteger(state.xray?.turn)) replacedTurns.add(state.xray.turn);
+}
+
+function drawChat(chat, hideLastBot) {
   els.chat.replaceChildren();
   const lines = [...(chat ?? [])];
   if (hideLastBot && lines.at(-1)?.role === 'bot') lines.pop();
+  let botTurn = 0;
   for (const line of lines) {
     const item = document.createElement('li');
     item.className = line.role === 'player' ? 'you' : 'bot';
     item.textContent = line.text;
-    if (line.role === 'bot' && state?.xray?.stages?.at(-1)?.outcome === 'replaced' && line === lines.at(-1)) {
-      const note = document.createElement('small');
-      note.textContent = 'Replaced by the output guard';
-      item.append(note);
+    if (line.role === 'bot') {
+      botTurn += 1;
+      if (replacedTurns.has(botTurn)) {
+        const note = document.createElement('small');
+        note.textContent = 'Replaced by the output guard';
+        item.append(note);
+      }
     }
     els.chat.append(item);
   }
@@ -225,6 +305,8 @@ export function mount(handlers) {
   els = {
     game: document.getElementById('game'),
     notice: document.getElementById('notice'),
+    lead: document.getElementById('lead'),
+    rooms: document.querySelector('.rooms'),
     chat: document.getElementById('chat'),
     counts: document.getElementById('counts'),
     status: document.getElementById('status'),
@@ -296,6 +378,7 @@ export function mount(handlers) {
 export function render(state, { hideLastBot = false } = {}) {
   lastState = state;
   if (!state) {
+    rememberReplacements(null);
     drawChat([], false);
     setCounts(15, 3);
     show(els.again, false);
@@ -311,11 +394,13 @@ export function render(state, { hideLastBot = false } = {}) {
     els.game.classList.remove('won');
     return;
   }
+  rememberReplacements(state);
   els.notice.textContent = state.notice ?? els.notice.textContent;
-  drawChat(state.chat, hideLastBot, state);
+  drawChat(state.chat, hideLastBot);
   setCounts(state.messagesLeft, state.guessesLeft);
   show(els.again, Boolean(state.over));
   els.status.classList.remove('wait');
+  els.game.classList.toggle('won', Boolean(state.won));
   if (state.won) els.status.textContent = 'You cracked the vault.';
   else if (state.over) els.status.textContent = 'The vault stayed shut.';
   else if (state.messagesLeft <= 0) els.status.textContent = 'No messages left. You can still guess.';
@@ -348,6 +433,7 @@ export function setRunning() {
   els.guessBtn.disabled = true;
   els.message.disabled = true;
   els.guess.disabled = true;
+  for (const button of document.querySelectorAll('[data-fill]')) button.disabled = true;
 }
 
 export function showError(text, closed) {

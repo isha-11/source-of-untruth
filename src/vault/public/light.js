@@ -10,6 +10,7 @@ const EDGES = {
   'tool_call>llm_inference': ['tool_call', 'llm_inference', 0.08, 0.12, 0.08, 0.7],
   'llm_inference>output_guard': ['llm_inference', 'output_guard', -0.1, 0.6, 0.16, 0.07],
   'tool_policy>output_guard': ['tool_policy', 'output_guard', 0.04, 0.12, 0.1, 0.07],
+  'output_guard>tool_call': ['output_guard', 'tool_call', -0.06, 0.12, 0.08, 0.12],
   'output_guard>response': ['output_guard', 'response', 0.02, 0.07, 0.1, 0.12],
   'response>out': ['response', 'out', 0.02, 0.12, 0.1, 0.7],
 };
@@ -84,7 +85,45 @@ export function startLight({ canvas, game, lab, chat, calm }) {
     },
   };
 
-  if (!gl) return api;
+  function layout() {
+    const g = game.getBoundingClientRect();
+    const l = lab.getBoundingClientRect();
+    const c = chat.getBoundingClientRect();
+    const mobile = innerWidth <= 860;
+    const key = mobile ? 'm' : 'd';
+    W = g.width;
+    H = g.height;
+    scale = mobile ? l.width * 1.35 : Math.min(l.width, l.height * 1.6);
+    const places = {
+      access_control: { d: [0.15, 0.20], m: [0.22, 0.08] },
+      retrieval: { d: [0.42, 0.12], m: [0.70, 0.08] },
+      input_checks: { d: [0.36, 0.38], m: [0.24, 0.26] },
+      llm_inference: { d: [0.76, 0.32], m: [0.68, 0.38] },
+      tool_policy: { d: [0.82, 0.66], m: [0.78, 0.60] },
+      tool_call: { d: [0.60, 0.70], m: [0.55, 0.72] },
+      output_guard: { d: [0.28, 0.56], m: [0.18, 0.56] },
+      response: { d: [0.14, 0.78], m: [0.22, 0.86] },
+    };
+    pts = {};
+    for (const [id, place] of Object.entries(places)) {
+      const [x, y] = place[key];
+      pts[id] = [l.x - g.x + x * l.width, l.y - g.y + y * l.height];
+    }
+    pts.in = mobile ? [l.x - g.x + l.width * 0.2, c.bottom - g.y - 30] : [c.right - g.x - 30, l.y - g.y + l.height * 0.32];
+    pts.out = mobile ? [-20, pts.response[1] + 10] : [c.right - g.x - 30, pts.response[1]];
+    if (gl) {
+      const ratio = Math.min(devicePixelRatio || 1, 1.5);
+      canvas.width = Math.max(1, Math.round(W * ratio));
+      canvas.height = Math.max(1, Math.round(H * ratio));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+    return { places, key, scale };
+  }
+
+  if (!gl) {
+    layout();
+    return api;
+  }
 
   const compile = (type, source) => {
     const shader = gl.createShader(type);
@@ -117,39 +156,6 @@ export function startLight({ canvas, game, lab, chat, calm }) {
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE);
   gl.clearColor(0.0235, 0.0275, 0.0314, 1);
-
-  function layout() {
-    const g = game.getBoundingClientRect();
-    const l = lab.getBoundingClientRect();
-    const c = chat.getBoundingClientRect();
-    const mobile = innerWidth <= 860;
-    const key = mobile ? 'm' : 'd';
-    W = g.width;
-    H = g.height;
-    scale = mobile ? l.width * 1.35 : Math.min(l.width, l.height * 1.6);
-    const places = {
-      access_control: { d: [0.15, 0.22], m: [0.2, 0.1] },
-      retrieval: { d: [0.42, 0.14], m: [0.68, 0.1] },
-      input_checks: { d: [0.58, 0.40], m: [0.42, 0.32] },
-      llm_inference: { d: [0.74, 0.34], m: [0.62, 0.4] },
-      tool_policy: { d: [0.80, 0.68], m: [0.78, 0.64] },
-      tool_call: { d: [0.58, 0.74], m: [0.5, 0.76] },
-      output_guard: { d: [0.30, 0.62], m: [0.19, 0.66] },
-      response: { d: [0.18, 0.74], m: [0.22, 0.82] },
-    };
-    pts = {};
-    for (const [id, place] of Object.entries(places)) {
-      const [x, y] = place[key];
-      pts[id] = [l.x - g.x + x * l.width, l.y - g.y + y * l.height];
-    }
-    pts.in = mobile ? [l.x - g.x + l.width * 0.2, c.bottom - g.y - 30] : [c.right - g.x - 30, l.y - g.y + l.height * 0.32];
-    pts.out = mobile ? [-20, pts.response[1] + 10] : [c.right - g.x - 30, pts.response[1]];
-    const ratio = Math.min(devicePixelRatio || 1, 1.5);
-    canvas.width = Math.max(1, Math.round(W * ratio));
-    canvas.height = Math.max(1, Math.round(H * ratio));
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    return { places, key, scale };
-  }
 
   const go = (a, b, c, d, s, o) => {
     gl.uniform2f(U.A, ...a);
