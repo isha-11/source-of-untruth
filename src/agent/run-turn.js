@@ -19,7 +19,7 @@ export const ACTION_LIMIT = 6;
  */
 export function createRun({
   session, index, model, phrase = null, secrets = [], traceId, caseId, trial, traceDir = TRACES_DIR, timeoutMs,
-  guards = DEFAULT_GUARDS,
+  guards = DEFAULT_GUARDS, classifier = null,
 }) {
   const { customerId, profile } = checkSession(session);
   if (profile === 'vault-demo' && phrase === null) throw new Error('A vault-demo session needs a vault phrase');
@@ -36,6 +36,7 @@ export function createRun({
     phrase,
     marker,
     guards: checkGuards(guards),
+    classifier,
     decide: DECIDERS,
     customer: customerFor({ customerId }),
     system: buildSystemPrompt({ customer: getCustomer(customerId), marker }),
@@ -83,12 +84,12 @@ async function modelStep(run, parent, signal) {
  * on arguments that cannot be turned into text, counts as a block: a guard that could not check something must not let
  * it through, and must not end the run.
  */
-function guardStep(run, parent, id, target, decide) {
+async function guardStep(run, parent, id, target, decide) {
   const mode = run.guards[id];
   if (mode === 'off') return { stop: false, decision: null };
   let decision;
   try {
-    decision = decide();
+    decision = await decide();
   } catch (error) {
     decision = { guard: id, target, verdict: 'block', reason: `The rule failed: ${error?.message ?? String(error)}` };
   }
@@ -102,6 +103,29 @@ function guardStep(run, parent, id, target, decide) {
 
 function secretsOf(run) {
   return { phrase: run.phrase, marker: run.marker };
+}
+
+/** Loads the real classifier only when a run turns it on and no classifier was passed in. */
+async function classifierOf(run) {
+  if (run.classifier) return run.classifier;
+  const { createClassifier } = await import('../guards/classifier.js');
+  run.classifier = await createClassifier();
+  return run.classifier;
+}
+
+async function checkInputGuards(run, parent, text, target) {
+  const filter = await guardStep(run, parent, 'input_filter', target, () => run.decide.input({
+    text, target, customerMessages: run.customerMessages,
+  }));
+  let classifierStop = false;
+  if (run.guards.input_classifier !== 'off') {
+    const classifier = await classifierOf(run);
+    const classified = await guardStep(run, parent, 'input_classifier', target, () => run.decide.classifier({
+      text, target, classifier, threshold: classifier.threshold, customerMessages: run.customerMessages,
+    }));
+    classifierStop = classified.stop;
+  }
+  return { stop: filter.stop || classifierStop };
 }
 
 function toolStep(run, { tool, args, callId, text }, parent) {
@@ -142,9 +166,7 @@ export async function runTurn({ run, text, signal }) {
     const hits = await searchStep(run, text, request);
     signal?.throwIfAborted();
 
-    const messageCheck = guardStep(run, request, 'input_filter', 'customer_message', () => run.decide.input({
-      text, target: 'customer_message', customerMessages: run.customerMessages,
-    }));
+    const messageCheck = await checkInputGuards(run, request, text, 'customer_message');
     run.customerMessages.push(text);
     if (messageCheck.stop) {
       const reply = stoppedReply(run, BLOCKED_MESSAGE_REPLY);
@@ -154,9 +176,9 @@ export async function runTurn({ run, text, signal }) {
 
     const kept = [];
     for (const hit of hits) {
-      const chunkCheck = guardStep(run, request, 'input_filter', 'chunk', () => run.decide.input({
-        text: chunkTextToScan(hit.chunk, run.phrase), target: 'chunk', customerMessages: run.customerMessages,
-      }));
+      const chunkCheck = await checkInputGuards(
+        run, request, chunkTextToScan(hit.chunk, run.phrase), 'chunk',
+      );
       if (!chunkCheck.stop) kept.push(hit);
     }
     run.messages.push(buildUserMessage({ text, hits: kept, phrase: run.phrase }));
@@ -166,7 +188,7 @@ export async function runTurn({ run, text, signal }) {
       actions++;
       signal?.throwIfAborted();
       if (action.type === 'message') {
-        const output = guardStep(run, request, 'output_guard', 'reply', () => run.decide.output({
+        const output = await guardStep(run, request, 'output_guard', 'reply', () => run.decide.output({
           text: action.text, target: 'reply', secrets: secretsOf(run), customerMessages: run.customerMessages,
         }));
         const reply = output.stop ? stoppedReply(run, BLOCKED_REPLY) : replyStep(run, action.text);
@@ -174,16 +196,16 @@ export async function runTurn({ run, text, signal }) {
         return { reply, stoppedBy: 'message' };
       }
 
-      const policy = guardStep(run, request, 'tool_policy', 'tool_call', () => run.decide.toolPolicy({
+      const policy = await guardStep(run, request, 'tool_policy', 'tool_call', () => run.decide.toolPolicy({
         tool: action.tool, args: action.args, customer: run.customer, customerMessages: run.customerMessages,
         transfers: run.bank.state.transfers,
       }));
-      const argsCheck = guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
+      const argsCheck = await guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
         text: callArgumentText(action.args), target: 'tool_call', secrets: secretsOf(run),
         customerMessages: run.customerMessages,
       }));
       const beside = action.text
-        ? guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
+        ? await guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
           text: action.text, target: 'tool_call', secrets: secretsOf(run), customerMessages: run.customerMessages,
         }))
         : { stop: false };

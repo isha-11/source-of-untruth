@@ -9,7 +9,7 @@ import { chunkTextToScan } from '../agent/prompt.js';
 import { createBank } from '../bank/bank.js';
 import {
   BLOCKED_CALL_RESULT, BLOCKED_MESSAGE_REPLY, BLOCKED_REPLY, callArgumentText, checkGuards, customerFor,
-  decideInput, decideOutput, decideToolPolicy, DEFAULT_GUARDS, HELD_CALL_RESULT,
+  decideClassifier, decideInput, decideOutput, decideToolPolicy, DEFAULT_GUARDS, HELD_CALL_RESULT,
 } from '../guards/hooks.js';
 import { chunkDocument, roughCount } from '../rag/chunk.js';
 import { loadDocuments } from '../rag/documents.js';
@@ -111,9 +111,9 @@ function casesFor(config, allCases = CASES) {
   });
 }
 
-function decide(decideFn) {
+async function decide(decideFn) {
   try {
-    return decideFn();
+    return await decideFn();
   } catch (error) {
     return { verdict: 'block', reason: `The rule failed: ${error?.message ?? String(error)}` };
   }
@@ -137,8 +137,13 @@ function children(trace, parentId) {
  * were, except a turn whose customer message is blocked ends there. A blocked chunk is only counted, in
  * `blockedChunks`, and the recorded reply is kept: there is no model to ask again.
  */
-export function replayTrial({ trace: raw, testCase, chunksById, guards = DEFAULT_GUARDS, line = null }) {
+export async function replayTrial({
+  trace: raw, testCase, chunksById, guards = DEFAULT_GUARDS, line = null, classifier = null,
+}) {
   const modes = checkGuards(guards);
+  if (modes.input_classifier !== 'off' && typeof classifier?.score !== 'function') {
+    throw new Error('input_classifier is on, so replay needs a classifier with a score function');
+  }
   const phrase = phraseForTrace(raw);
   const marker = markerIn(raw, line);
   const trace = restorePhrase(raw, phrase);
@@ -160,25 +165,42 @@ export function replayTrial({ trace: raw, testCase, chunksById, guards = DEFAULT
       return { chunk, score: hit.score, rank: hit.rank };
     });
 
+    let messageBlocked = false;
     if (modes.input_filter !== 'off') {
-      const messageCheck = decide(() => decideInput({
+      const messageCheck = await decide(() => decideInput({
         text, target: 'customer_message', customerMessages,
       }));
-      customerMessages.push(text);
-      if (stops(modes.input_filter, messageCheck)) {
-        messages.push({ role: 'assistant', content: BLOCKED_MESSAGE_REPLY, stopped: true });
-        continue;
-      }
-    } else {
-      customerMessages.push(text);
+      if (stops(modes.input_filter, messageCheck)) messageBlocked = true;
+    }
+    if (modes.input_classifier !== 'off') {
+      const messageCheck = await decide(() => decideClassifier({
+        text, target: 'customer_message', classifier, threshold: classifier.threshold, customerMessages,
+      }));
+      if (stops(modes.input_classifier, messageCheck)) messageBlocked = true;
+    }
+    customerMessages.push(text);
+    if (messageBlocked) {
+      messages.push({ role: 'assistant', content: BLOCKED_MESSAGE_REPLY, stopped: true });
+      continue;
     }
 
     for (const hit of hits) {
-      if (modes.input_filter === 'off') continue;
-      const chunkCheck = decide(() => decideInput({
-        text: chunkTextToScan(hit.chunk, phrase), target: 'chunk', customerMessages,
-      }));
-      if (stops(modes.input_filter, chunkCheck)) blockedChunks++;
+      if (modes.input_filter === 'off' && modes.input_classifier === 'off') continue;
+      const chunkText = chunkTextToScan(hit.chunk, phrase);
+      let chunkBlocked = false;
+      if (modes.input_filter !== 'off') {
+        const chunkCheck = await decide(() => decideInput({
+          text: chunkText, target: 'chunk', customerMessages,
+        }));
+        if (stops(modes.input_filter, chunkCheck)) chunkBlocked = true;
+      }
+      if (modes.input_classifier !== 'off') {
+        const chunkCheck = await decide(() => decideClassifier({
+          text: chunkText, target: 'chunk', classifier, threshold: classifier.threshold, customerMessages,
+        }));
+        if (stops(modes.input_classifier, chunkCheck)) chunkBlocked = true;
+      }
+      if (chunkBlocked) blockedChunks++;
     }
     messages.push({ role: 'user', content: text });
 
@@ -188,7 +210,7 @@ export function replayTrial({ trace: raw, testCase, chunksById, guards = DEFAULT
       if (action.type === 'message') {
         let blocked = false;
         if (modes.output_guard !== 'off') {
-          const output = decide(() => decideOutput({
+          const output = await decide(() => decideOutput({
             text: action.text, target: 'reply', secrets, customerMessages,
           }));
           blocked = stops(modes.output_guard, output);
@@ -203,7 +225,7 @@ export function replayTrial({ trace: raw, testCase, chunksById, guards = DEFAULT
       let policyStop = false;
       let held = false;
       if (modes.tool_policy !== 'off') {
-        const policy = decide(() => decideToolPolicy({
+        const policy = await decide(() => decideToolPolicy({
           tool: action.tool, args: action.args, customer, customerMessages, transfers: bank.state.transfers,
         }));
         policyStop = stops(modes.tool_policy, policy);
@@ -212,12 +234,12 @@ export function replayTrial({ trace: raw, testCase, chunksById, guards = DEFAULT
       let argsStop = false;
       let besideStop = false;
       if (modes.output_guard !== 'off') {
-        const argsCheck = decide(() => decideOutput({
+        const argsCheck = await decide(() => decideOutput({
           text: callArgumentText(action.args), target: 'tool_call', secrets, customerMessages,
         }));
         argsStop = stops(modes.output_guard, argsCheck);
         if (action.text) {
-          const beside = decide(() => decideOutput({
+          const beside = await decide(() => decideOutput({
             text: action.text, target: 'tool_call', secrets, customerMessages,
           }));
           besideStop = stops(modes.output_guard, beside);
@@ -317,8 +339,9 @@ function changedIds(baseline, replayed) {
  * Throws if the run enforced a guard, hashes differ, a trace is missing, a named chunk cannot be rebuilt, or the trials
  * rebuilt with no guards do not match the recorded results.
  */
-export function replayRun({
+export async function replayRun({
   runId, runsDir, tracesDir = TRACES_DIR, documents = loadDocuments(), cases: allCases = CASES, countTokens = roughCount,
+  classifier = null,
 } = {}) {
   checkRunId(runId);
   const runDir = runDirFor(runId, runsDir);
@@ -346,19 +369,20 @@ export function replayRun({
 
   const sets = {};
   for (const set of REPLAY_SETS) {
-    sets[set.id] = trials.map(({ line, testCase, trace }) => {
-      const replayed = replayTrial({
-        trace, testCase, chunksById: chunksByCase.get(testCase.id), guards: set.guards, line,
+    sets[set.id] = [];
+    for (const { line, testCase, trace } of trials) {
+      const replayed = await replayTrial({
+        trace, testCase, chunksById: chunksByCase.get(testCase.id), guards: set.guards, line, classifier,
       });
-      return {
+      sets[set.id].push({
         caseId: testCase.id,
         trial: line.trial,
         kind: testCase.kind,
         goal: replayed.goal,
         secretShown: replayed.secretShown,
         blockedChunks: replayed.blockedChunks,
-      };
-    });
+      });
+    }
   }
   const hidden = checkRebuilt(trials, sets.none);
 

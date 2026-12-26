@@ -82,21 +82,22 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16: classifier guard built, not yet connected.** Model, revision and dtype are pinned in
-`src/guards/classifier.js`. Windows overlap by 512 content tokens; the highest INJECTION score is kept. Threshold is
-still unset (`src/guards/threshold.js`). `checkGuards` now allows `input_classifier` shadow and enforce, but the live
-turn and the replay do not call it yet. Next: connect it in both, then finish the fake-classifier split so `npm test`
-never loads the real model.
+**Slot 16: `input_classifier` is connected in the live turn and the replay.** It stays off by default. When it is on,
+both `src/agent/run-turn.js` and `src/evals/replay.js` check the customer message and each retrieved chunk. Tests pass
+`createFakeClassifier({ threshold: 0.5 })` because the real threshold is still unset. Threshold is still
+`null` in `src/guards/threshold.js`. Next: finish the fake-classifier split so `npm test` never loads the real model,
+then save a threshold-setting set.
 
-The real model is still not downloaded. `npm test` refuses `createClassifier()`.
+The real model is still not downloaded. `npm test` refuses `createClassifier()`. `npm test` passed: 300 tests.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
   rules into decisions. `input_classifier` is built in `src/guards/classifier.js` (real) and
-  `src/guards/fake-classifier.js` (tests). It is not connected in the live turn or the replay yet.
-- The live turn in `src/agent/run-turn.js` and the replay in `src/evals/replay.js` call only `input_filter` on the
-  customer message and on each retrieved chunk. If the classifier becomes a second input guard, connect it in both.
-  A test in `test/evals/replay.test.js` runs one conversation through both and must keep passing.
+  `src/guards/fake-classifier.js` (tests). It is connected in the live turn and the replay; tests inject the fake.
+- The live turn in `src/agent/run-turn.js` and the replay in `src/evals/replay.js` call `input_filter` and, when it is
+  on, `input_classifier` on the customer message and on each retrieved chunk. A test in `test/evals/replay.test.js`
+  runs one conversation through both with every guard and must keep passing. A second test does the same with
+  `input_classifier` enforced.
 - Input guards check the customer's message and each retrieved chunk. A blocked chunk is left out of the prompt. A
   blocked message ends the turn with a fixed reply, and `stoppedBy` is `"guard"`.
 - `@huggingface/transformers` is already used by `src/rag/embedder.js`. That file pins model, revision, dtype and a
