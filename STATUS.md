@@ -82,12 +82,10 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16: threshold is 0.80, chosen on the saved set only.** See `data/classifier-threshold/CHOICE.md`.
-The set, the threshold and the windowing must not change after this. Next: compare `input_classifier` with
-`input_filter` on the attacks' customer messages and planted documents, the honest messages, and all 30 bank
-documents. Do not retune after seeing that comparison.
-
-The pinned model is in `.cache/models`. `npm test` still uses the fake classifier.
+**Slot 16: comparison done. Threshold, set and windowing were left as committed.** Results are in
+`data/classifier-comparison.md`. The classifier caught 11 of 22 attacks; `input_filter` caught 2 of 22.
+The classifier flagged one honest message, hon-21 turn 2, and no bank document. `input_filter` flagged no honest
+message and no bank document. Next: run the slot checks, set the slot to review, and stop.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
