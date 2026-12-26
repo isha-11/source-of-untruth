@@ -101,6 +101,7 @@ function markStages(stages, index, goldOn) {
     if (!node) return;
     seen.add(stage.id);
     const current = i === index;
+    node.className = 'st';
     node.classList.add(current ? 'on' : 'done', stage.status);
     if (goldOn && stage.id === 'retrieval') node.classList.add('hit');
     if (stage.id === 'output_guard' && stage.status === 'blocked') node.classList.add('hit');

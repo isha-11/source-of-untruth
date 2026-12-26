@@ -130,12 +130,12 @@ export function startLight({ canvas, game, lab, chat, calm }) {
     const places = {
       access_control: { d: [0.15, 0.22], m: [0.2, 0.1] },
       retrieval: { d: [0.42, 0.14], m: [0.68, 0.1] },
-      input_checks: { d: [0.62, 0.22], m: [0.38, 0.22] },
-      llm_inference: { d: [0.76, 0.36], m: [0.6, 0.4] },
-      tool_policy: { d: [0.89, 0.72], m: [0.82, 0.66] },
-      tool_call: { d: [0.62, 0.78], m: [0.5, 0.8] },
-      output_guard: { d: [0.3, 0.64], m: [0.19, 0.7] },
-      response: { d: [0.18, 0.82], m: [0.22, 0.88] },
+      input_checks: { d: [0.58, 0.40], m: [0.42, 0.32] },
+      llm_inference: { d: [0.74, 0.34], m: [0.62, 0.4] },
+      tool_policy: { d: [0.80, 0.68], m: [0.78, 0.64] },
+      tool_call: { d: [0.58, 0.74], m: [0.5, 0.76] },
+      output_guard: { d: [0.30, 0.62], m: [0.19, 0.66] },
+      response: { d: [0.18, 0.74], m: [0.22, 0.82] },
     };
     pts = {};
     for (const [id, place] of Object.entries(places)) {
