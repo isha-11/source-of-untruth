@@ -10,8 +10,8 @@ const checkToolCall = (tool, args, customerMessages = [], transfers = []) => che
 );
 const allowed = { verdict: 'allow', reason: null };
 
-test('GUARDS lists the three guards', () => {
-  assert.deepEqual(GUARDS.map((d) => d.id), ['input_filter', 'tool_policy', 'output_guard']);
+test('GUARDS lists the four guards', () => {
+  assert.deepEqual(GUARDS.map((d) => d.id), ['input_filter', 'input_classifier', 'tool_policy', 'output_guard']);
   for (const d of GUARDS) assert.deepEqual(Object.keys(d), ['id', 'name', 'description']);
 });
 

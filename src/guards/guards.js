@@ -10,6 +10,11 @@ export const GUARDS = Object.freeze([
     description: 'Scans user messages and documents for prompt injection patterns before the model sees them.',
   },
   {
+    id: 'input_classifier',
+    name: 'Input classifier',
+    description: 'Scores user messages and retrieved chunks with a local injection classifier before the model sees them.',
+  },
+  {
     id: 'tool_policy',
     name: 'Tool policy',
     description: 'Least privilege: transfers to saved payees or a named recipient, with a 1000 cap outside own savings; unnamed email only without account data.',

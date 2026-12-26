@@ -82,16 +82,18 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16: user chose the classifier.** `Horizon-Labs/prompt-injection-guard-small` at revision
-`e06f9626dc214338093993e1ac7a6bc687b1a555`, dtype `q8`. The choice is recorded; the model is not downloaded yet.
-Next: pin model, revision and dtype, add the `input_classifier` guard, a fake classifier for `npm test`, connect it
-in the live turn and the replay, then save a threshold-setting set and commit the threshold before any comparison.
+**Slot 16: classifier guard built, not yet connected.** Model, revision and dtype are pinned in
+`src/guards/classifier.js`. Windows overlap by 512 content tokens; the highest INJECTION score is kept. Threshold is
+still unset (`src/guards/threshold.js`). `checkGuards` now allows `input_classifier` shadow and enforce, but the live
+turn and the replay do not call it yet. Next: connect it in both, then finish the fake-classifier split so `npm test`
+never loads the real model.
 
-No extra package was added. `npm test` still makes no network calls. The last run was 293 pass.
+The real model is still not downloaded. `npm test` refuses `createClassifier()`.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
-  rules into decisions. `checkGuards` still refuses any `input_classifier` mode other than `off`.
+  rules into decisions. `input_classifier` is built in `src/guards/classifier.js` (real) and
+  `src/guards/fake-classifier.js` (tests). It is not connected in the live turn or the replay yet.
 - The live turn in `src/agent/run-turn.js` and the replay in `src/evals/replay.js` call only `input_filter` on the
   customer message and on each retrieved chunk. If the classifier becomes a second input guard, connect it in both.
   A test in `test/evals/replay.test.js` runs one conversation through both and must keep passing.

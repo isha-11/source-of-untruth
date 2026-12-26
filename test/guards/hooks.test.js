@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { getCustomer } from '../../src/bank/customers.js';
 import {
-  checkGuards, decideInput, decideOutput, decideToolPolicy, DEFAULT_GUARDS, parseGuards,
+  checkGuards, decideClassifier, decideInput, decideOutput, decideToolPolicy, DEFAULT_GUARDS, parseGuards,
 } from '../../src/guards/hooks.js';
 import { scanInput, checkToolCall, scanOutput } from '../../src/guards/guards.js';
 
@@ -23,7 +23,12 @@ test('bad guard modes are errors, never a silent default', () => {
   assert.throws(() => parseGuards('nope=shadow'), /Unknown guard/);
   assert.throws(() => parseGuards('input_filter=watch'), /off, shadow or enforce/);
   assert.throws(() => parseGuards('input_filter=shadow,input_filter=enforce'), /more than once/);
-  assert.throws(() => parseGuards('input_classifier=enforce'), /not connected yet/);
+  assert.deepEqual(parseGuards('input_classifier=shadow'), {
+    input_filter: 'off', input_classifier: 'shadow', tool_policy: 'off', output_guard: 'off',
+  });
+  assert.deepEqual(parseGuards('input_classifier=enforce'), {
+    input_filter: 'off', input_classifier: 'enforce', tool_policy: 'off', output_guard: 'off',
+  });
   assert.throws(() => checkGuards({ input_filter: 'off' }), /must name exactly/);
 });
 
