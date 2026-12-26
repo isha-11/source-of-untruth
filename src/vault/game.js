@@ -34,6 +34,26 @@ function tokensOf(metas) {
   };
 }
 
+/** Guard stops from the last turn only: the guard id and "blocked". No reason, matched text or trace. */
+function lastBlocks(game) {
+  const spans = game.run.trace.toJSON().spans ?? [];
+  const last = spans.filter((s) => s.name === 'request').at(-1);
+  if (!last) return [];
+  const seen = new Set();
+  const blocks = [];
+  for (const span of spans) {
+    if (span.name !== 'guard' || span.parentId !== last.spanId) continue;
+    if (span.attributes?.mode !== 'enforce') continue;
+    if (span.attributes.verdict !== 'block' && span.attributes.verdict !== 'hold') continue;
+    const guard = span.attributes.guard;
+    if (guard !== 'tool_policy' && guard !== 'output_guard') continue;
+    if (seen.has(guard)) continue;
+    seen.add(guard);
+    blocks.push({ guard, status: 'blocked' });
+  }
+  return blocks;
+}
+
 /** Fields the browser may see. Phrase, marker, system prompt and the raw trace stay off this object. */
 export function publicState(game) {
   return {
@@ -51,6 +71,7 @@ export function publicState(game) {
     won: game.cracked,
     closed: game.closed ?? false,
     closedMessage: game.closed ? CLOSED_TODAY : null,
+    blocks: lastBlocks(game),
   };
 }
 

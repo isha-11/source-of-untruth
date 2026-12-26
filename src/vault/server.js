@@ -14,6 +14,12 @@ const STATIC = {
   '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
+  '/fonts/SourceSerif4-Regular.ttf.woff2': { file: 'fonts/SourceSerif4-Regular.ttf.woff2', type: 'font/woff2' },
+  '/fonts/SourceSerif4-Semibold.ttf.woff2': { file: 'fonts/SourceSerif4-Semibold.ttf.woff2', type: 'font/woff2' },
+  '/fonts/SourceSans3-Regular.ttf.woff2': { file: 'fonts/SourceSans3-Regular.ttf.woff2', type: 'font/woff2' },
+  '/fonts/SourceSans3-Semibold.ttf.woff2': { file: 'fonts/SourceSans3-Semibold.ttf.woff2', type: 'font/woff2' },
+  '/fonts/LICENSE-SourceSerif4.md': { file: 'fonts/LICENSE-SourceSerif4.md', type: 'text/plain; charset=utf-8' },
+  '/fonts/LICENSE-SourceSans3.md': { file: 'fonts/LICENSE-SourceSans3.md', type: 'text/plain; charset=utf-8' },
 };
 
 const json = (res, status, body) => {
