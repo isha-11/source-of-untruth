@@ -79,6 +79,7 @@ const started = await startVaultServer({
   index, model, budget: store.budget, store, liveDir: LIVE_DIR, port,
   host: hosted ? '0.0.0.0' : '127.0.0.1',
   hosted,
+  livePlay: mode === 'live',
 });
 console.log(`Break the Vault at ${started.url}`);
 console.log(`Mode: ${mode}`);

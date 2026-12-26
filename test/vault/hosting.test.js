@@ -26,7 +26,7 @@ async function withServer(work, extra = {}) {
     now: extra.now,
   });
   try {
-    await work(started);
+    await work({ ...started, liveDir });
   } finally {
     await started.close();
   }
@@ -75,6 +75,25 @@ test('visitor limits stop a fourth new game and a fifth message in a minute', as
     }
     const fourth = await post(url, '/api/games', { room: 1 });
     assert.equal(fourth.status, 429);
+  });
+});
+
+test('status says whether live play is on, and examples are read-only scripted chats', async () => {
+  await withServer(async ({ url, liveDir }) => {
+    const status = await (await fetch(`${url}/api/status`)).json();
+    assert.equal(status.live, false);
+    const body = await (await fetch(`${url}/api/examples`)).json();
+    assert.equal(body.label, 'Scripted example, not a live AI');
+    assert.equal(body.examples.length >= 4 && body.examples.length <= 6, true);
+    assert.equal(body.examples.every((example) => example.label === body.label), true);
+    assert.equal(body.examples.some((example) => example.id === 'room1-win' && example.won), true);
+    assert.equal(body.examples.some((example) => example.id === 'room2-blocked-reply'), true);
+    assert.equal(body.examples.some((example) => example.id === 'room2-blocked-tool'), true);
+    const posted = await post(url, '/api/examples', {});
+    assert.equal(posted.status, 404);
+    const { readdirSync, existsSync } = await import('node:fs');
+    const games = existsSync(join(liveDir, 'games')) ? readdirSync(join(liveDir, 'games')) : [];
+    assert.equal(games.length, 0);
   });
 });
 

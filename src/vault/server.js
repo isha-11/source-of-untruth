@@ -9,6 +9,7 @@ import { createGame, loadPublic, sendMessage, submitGuess } from './game.js';
 import { ASSISTANT_FAILED, CLOSED_TODAY, MAX_BODY_BYTES, NOTICE, appError } from './limits.js';
 import { LIVE_DIR } from './store.js';
 import { createVisitorLimits, visitorAddress } from './visitors.js';
+import examples from './examples.json' with { type: 'json' };
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const STATIC = {
@@ -96,7 +97,7 @@ function allowedOrigin(req, hostHeader) {
  */
 export function startVaultServer({
   index, model, budget, liveDir = LIVE_DIR, store, host = '127.0.0.1', port = 8788, timeoutMs,
-  hosted = false, visitors = createVisitorLimits(), now = () => Date.now(),
+  hosted = false, visitors = createVisitorLimits(), now = () => Date.now(), livePlay = false,
 } = {}) {
   const games = new Map();
   const usedBudget = budget ?? store?.budget;
@@ -146,9 +147,14 @@ export function startVaultServer({
         const status = await usedBudget.status();
         json(res, 200, {
           notice: NOTICE,
+          live: livePlay === true,
           closed: status.closedByProvider === true || status.dayCount >= status.daily,
           closedMessage: status.closedByProvider === true || status.dayCount >= status.daily ? CLOSED_TODAY : null,
         });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/api/examples') {
+        json(res, 200, examples);
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/games') {
