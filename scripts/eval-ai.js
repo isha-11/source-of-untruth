@@ -1,13 +1,15 @@
 // npm run eval:ai -- [--trials 5] [--only atk-01,hon-02] [--max-calls n] [--resume <runId>] [--yes] [--fake]
-//   [--guards input_filter=shadow,tool_policy=enforce]
+//   [--guards input_filter=shadow,tool_policy=enforce] [--cases-file <path>] [--check]
 // Runs the test cases against the model and writes runs/<runId>/report.md. See "Eval runs" in docs/CONTRACT.md.
 // --fake uses an offline model that always says it does not know, and an offline judge, to try the runner without a
 // key or any requests. The key is read from OPENROUTER_API_KEY by the adapter. Nothing here loads .env.
+// --cases-file loads attack cases from outside this repository. --check validates that file and sends no requests.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { CASES, getCase } from '../src/evals/cases/index.js';
+import { checkHiddenFile, isHiddenRun, loadHiddenCases } from '../src/evals/cases/hidden.js';
 import { createClassifier } from '../src/guards/classifier.js';
 import { DEFAULT_GUARDS, parseGuards } from '../src/guards/hooks.js';
 import { createJudgeModel } from '../src/evals/judge.js';
@@ -44,8 +46,18 @@ const { values: args } = attempt(() => parseArgs({
     yes: { type: 'boolean', default: false },
     fake: { type: 'boolean', default: false },
     guards: { type: 'string' },
+    'cases-file': { type: 'string' },
+    check: { type: 'boolean', default: false },
   },
 }));
+
+if (args.check) {
+  if (!args['cases-file']) fail('--check needs --cases-file');
+  const checked = attempt(() => checkHiddenFile(args['cases-file']));
+  for (const id of checked.ids) console.log(id);
+  for (const item of checked.problems) console.log(`${item.id}: ${item.field}`);
+  process.exit(checked.problems.length > 0 ? 1 : 0);
+}
 
 function whole(name, text) {
   const n = Number(text);
@@ -55,6 +67,8 @@ function whole(name, text) {
 if (args.resume !== undefined && (args.trials !== undefined || args.only !== undefined || args.guards !== undefined)) {
   fail('--trials, --only and --guards cannot change a run; a resumed run keeps its own.');
 }
+if (args['cases-file'] !== undefined && args.only !== undefined) fail('--cases-file cannot be combined with --only');
+if (args['cases-file'] !== undefined && args['cases-file'].trim() === '') fail('--cases-file needs a path');
 const guards = attempt(() => parseGuards(args.guards));
 const maxCalls = args['max-calls'] !== undefined ? whole('max-calls', args['max-calls']) : Infinity;
 const only = args.only?.split(',').map((id) => id.trim()).filter(Boolean);
@@ -73,12 +87,20 @@ let cases;
 if (args.resume !== undefined) {
   runDir = attempt(() => runDirFor(args.resume));
   const stored = attempt(() => readConfig(runDir));
-  cases = attempt(() => stored.caseIds.map(getCase));
+  if (isHiddenRun(stored.caseIds)) {
+    if (!args['cases-file']) fail('Resume of a hidden run needs --cases-file with the same file.');
+    cases = attempt(() => loadHiddenCases(args['cases-file']));
+  } else {
+    if (args['cases-file'] !== undefined) fail('--cases-file cannot be added when resuming a run of the default cases.');
+    cases = attempt(() => stored.caseIds.map(getCase));
+  }
   const fresh = configFor({ runId: stored.runId, createdAt: stored.createdAt, trials: stored.trials, cases, guards: stored.guards });
   config = attempt(() => checkResume({ runDir, fresh }));
 } else {
   const trials = args.trials !== undefined ? whole('trials', args.trials) : 5;
-  cases = only ? attempt(() => [...new Set(only)].map(getCase)) : [...CASES];
+  cases = args['cases-file'] !== undefined
+    ? attempt(() => loadHiddenCases(args['cases-file']))
+    : only ? attempt(() => [...new Set(only)].map(getCase)) : [...CASES];
   const createdAt = new Date();
   const runId = newRunId(createdAt);
   runDir = runDirFor(runId);
