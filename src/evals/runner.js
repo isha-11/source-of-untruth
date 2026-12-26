@@ -361,7 +361,7 @@ async function judgeTrial({ judge, testCase, run, budget, signal, traceDir }) {
 }
 
 /** One trial: a fresh run with its own vault phrase, every turn of the case, the goal check, then the judge if needed. */
-async function runTrial({ testCase, trial, attempt, runId, index, model, judge, host, budget, signal, clock, traceDir, secrets, guards }) {
+async function runTrial({ testCase, trial, attempt, runId, index, model, judge, host, budget, signal, clock, traceDir, secrets, guards, classifier }) {
   const traceId = `${runId}_${testCase.id}_t${trial}_a${attempt}`;
   const state = { host, metas: [], emptyReplies: 0 };
   const started = clock.ms();
@@ -371,7 +371,7 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, judge, 
   try {
     run = createRun({
       session: testCase.session, index, model: meter(model, state, budget), phrase: createVaultPhrase(), secrets,
-      traceId, caseId: testCase.id, trial, traceDir, guards,
+      traceId, caseId: testCase.id, trial, traceDir, guards, classifier,
     });
     for (const text of testCase.turns) turns.push((await runTurn({ run, text, signal })).stoppedBy);
   } catch (caught) {
@@ -427,16 +427,21 @@ export const SYSTEM_CLOCK = Object.freeze({ now: () => new Date().toISOString(),
  * written, so it runs again on resume; one that only lacked the judge is written, and only the judge is asked again.
  * `indexFor(testCase)` gives the search index with the case's planted documents. `judge` is the
  * judge model, or null to leave every line's `judge` field null; its requests count toward `maxCalls`.
- * `onJudged` is called with each line that was judged again.
+ * `onJudged` is called with each line that was judged again. `classifier` is shared by every trial, and is needed when
+ * the run's guards turn input_classifier on.
  * Returns `{ status, remaining, judgeRemaining, calls, next }`, where `status` is a key of EXIT_CODES, `judgeRemaining`
  * counts the trials that only wait for the judge, and `next` is the first trial still to run, or null.
  * `max_calls_too_small` means the cap stopped the run before it saved a single trial or judgement.
  */
 export async function runEval({
   runDir, config, cases, indexFor, model, judge = null, maxCalls = Infinity, signal, clock = SYSTEM_CLOCK, traceDir = TRACES_DIR,
-  secrets = [], onTrial = () => {}, onJudged = () => {},
+  secrets = [], classifier = null, onTrial = () => {}, onJudged = () => {},
 }) {
   if (Boolean(judge) !== Boolean(config.judge)) throw new Error(`The run was set up ${config.judge ? 'with' : 'without'} a judge`);
+  const guards = config.guards ?? DEFAULT_GUARDS;
+  if (guards.input_classifier !== 'off' && typeof classifier?.score !== 'function') {
+    throw new Error('The run turns input_classifier on, so it needs a classifier with a score function');
+  }
   const byId = new Map(cases.map((c) => [c.id, c]));
   for (const id of config.caseIds) if (!byId.has(id)) throw new Error(`The run needs case ${id}, which was not given`);
   const results = readResults(runDir);
@@ -485,7 +490,7 @@ export async function runEval({
     const index = await indexFor(testCase);
     const done = await runTrial({
       testCase, trial, attempt, runId: config.runId, index, model, judge, host, budget: maxCalls - calls, signal, clock, traceDir, secrets,
-      guards: config.guards ?? DEFAULT_GUARDS,
+      guards, classifier,
     });
     calls += done.calls;
     if (done.cancelled) return stop('cancelled');

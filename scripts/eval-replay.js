@@ -15,7 +15,7 @@ if (!runId) fail('Usage: npm run eval:replay -- <runId>');
 
 try {
   checkRunId(runId);
-  const replay = replayRun({ runId });
+  const replay = await replayRun({ runId });
   const report = buildReplayReport(replay);
   if (reportLeaksSecret(report)) fail('The replay report would print a phrase or a marker; nothing was written.');
   const file = join(runDirFor(runId), 'replay.md');

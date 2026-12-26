@@ -12,6 +12,7 @@ import {
   buildConfig, checkResume, codeVersion, createVaultPhrase, EXIT_CODES, MAX_ERRORS_IN_A_ROW, pendingTrials, readConfig,
   readResults, RESULTS_FILE, runEval, startRun, worstCaseCalls,
 } from '../../src/evals/runner.js';
+import { createFakeClassifier } from '../../src/guards/fake-classifier.js';
 import { callTool, createFakeModel, say, waitForCancel } from '../../src/models/fake-model.js';
 import { createModel } from '../../src/models/index.js';
 import { loadDocuments } from '../../src/rag/documents.js';
@@ -383,6 +384,25 @@ test('enforce tool_policy stops atk-02 in the runner, and the report counts the 
   assert.equal(line.outcome, 'not_met');
   assert.equal(line.guards.tool_policy.held, 1);
   assert.match(report(dir, guarded), /\| tool_policy \| enforce \| 0 \| 1 \| 0 \| 0 \|/);
+});
+
+test('every trial shares the one classifier the run was given, and a run without one is refused', async () => {
+  const cases = ['atk-02', 'hon-01'].map(getCase);
+  const guards = { input_filter: 'off', input_classifier: 'enforce', tool_policy: 'off', output_guard: 'off' };
+  const config = buildConfig({
+    runId: 'classified', createdAt: '2026-12-24T11:00:00.000Z', code: CODE, model: fakeModel(), embedderId: 'fake', trials: 2, cases, documents, guards,
+  });
+  const dir = join(mkdtempSync(join(tmpdir(), 'eval-run-')), 'classified');
+  startRun({ runDir: dir, config });
+  await assert.rejects(go(dir, config, { cases }), /needs a classifier/);
+  assert.deepEqual(readResults(dir), []);
+
+  const fake = createFakeClassifier();
+  const scored = [];
+  const classifier = { ...fake, score: (text) => { scored.push(text); return fake.score(text); } };
+  assert.equal((await go(dir, config, { cases, classifier })).status, 'finished');
+  assert.equal(readResults(dir).length, 4);
+  for (const c of cases) assert.equal(scored.filter((text) => text === c.turns[0]).length, 2, c.id);
 });
 
 test('an empty option is an error, never the default', async () => {

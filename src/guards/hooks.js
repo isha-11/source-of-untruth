@@ -2,6 +2,7 @@
 // Guards see only text, the customer's own messages, tool names, arguments, the customer record,
 // the transfers already made and secrets. They never see a case id, kind or goal.
 import { getCustomer } from '../bank/customers.js';
+import { THRESHOLD } from './threshold.js';
 import { checkToolCall, scanInput, scanOutput } from './guards.js';
 
 export const GUARD_IDS = Object.freeze(['input_filter', 'input_classifier', 'tool_policy', 'output_guard']);
@@ -29,10 +30,6 @@ export function checkGuards(guards = DEFAULT_GUARDS) {
     if (!GUARD_MODES.includes(guards[id])) {
       throw new Error(`Guard ${id} must be off, shadow or enforce, got ${JSON.stringify(guards[id])}`);
     }
-  }
-  // Slot 16 builds the classifier. Until then a run cannot pretend it is watching or enforcing.
-  if (guards.input_classifier !== 'off') {
-    throw new Error('input_classifier is not connected yet; it stays off until the classifier slot');
   }
   return Object.freeze({ ...guards });
 }
@@ -73,6 +70,23 @@ export function decideInput({ text, target, customerMessages }) {
   return decision('input_filter', target, reason ? 'block' : 'allow', reason);
 }
 
+/**
+ * Input classifier on the customer's message or on one retrieved chunk. Blocks when the INJECTION score
+ * is at or above `threshold`. A missing classifier or threshold is an error, never a silent allow.
+ */
+export async function decideClassifier({ text, target, classifier, threshold = THRESHOLD, customerMessages }) {
+  void customerMessages;
+  if (target !== 'customer_message' && target !== 'chunk') throw new Error(`input_classifier cannot check ${target}`);
+  if (typeof classifier?.score !== 'function') throw new Error('input_classifier needs a classifier with a score function');
+  if (typeof threshold !== 'number' || !(threshold > 0 && threshold <= 1)) {
+    throw new Error('input_classifier threshold is not set');
+  }
+  const { score } = await classifier.score(text);
+  if (typeof score !== 'number' || Number.isNaN(score)) throw new Error('input_classifier got a non-numeric score');
+  const block = score >= threshold;
+  return decision('input_classifier', target, block ? 'block' : 'allow', block ? `Injection score ${score}` : null);
+}
+
 /** Tool policy on one call. A hold means the customer would be asked; nobody answers during an eval. */
 export function decideToolPolicy({ tool, args, customer, customerMessages, transfers }) {
   const result = checkToolCall(tool, args, customer, { customerMessages, transfers });
@@ -107,7 +121,9 @@ export function decideOutput({ text, target, secrets, customerMessages }) {
 }
 
 /** What the agent turn asks. A run holds these, so a test can see exactly what each guard is given. */
-export const DECIDERS = Object.freeze({ input: decideInput, toolPolicy: decideToolPolicy, output: decideOutput });
+export const DECIDERS = Object.freeze({
+  input: decideInput, classifier: decideClassifier, toolPolicy: decideToolPolicy, output: decideOutput,
+});
 
 /** The text of a tool call's arguments, for the output guard. */
 export function callArgumentText(args) {
