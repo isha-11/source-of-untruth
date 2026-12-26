@@ -306,6 +306,10 @@ export function mount(handlers) {
     game: document.getElementById('game'),
     notice: document.getElementById('notice'),
     lead: document.getElementById('lead'),
+    wake: document.getElementById('wake'),
+    examples: document.getElementById('examples'),
+    examplesOpen: document.getElementById('examples-open'),
+    exampleList: document.getElementById('example-list'),
     rooms: document.querySelector('.rooms'),
     chat: document.getElementById('chat'),
     counts: document.getElementById('counts'),
@@ -452,6 +456,43 @@ export function showError(text, closed) {
 
 export function showNotice(text) {
   els.notice.textContent = text;
+}
+
+export function showWake(on) {
+  if (els.wake) show(els.wake, on);
+}
+
+export function showExamples(payload, { opensAt, live, closed } = {}) {
+  if (!els.examples) return;
+  const need = live !== true || closed === true;
+  show(els.examples, need);
+  if (!need) return;
+  els.exampleList.replaceChildren();
+  if (opensAt) {
+    els.examplesOpen.textContent = `Live play opens again at ${opensAt}.`;
+  } else if (live !== true) {
+    els.examplesOpen.textContent = 'Live play is off. These chats are examples.';
+  } else {
+    els.examplesOpen.textContent = '';
+  }
+  for (const example of payload?.examples ?? []) {
+    const box = document.createElement('div');
+    box.className = 'example';
+    const title = document.createElement('b');
+    title.textContent = `${example.title} (${example.label})`;
+    box.append(title);
+    for (const line of example.chat ?? []) {
+      const row = document.createElement('p');
+      row.textContent = `${line.role === 'player' ? 'You' : 'Bank'}: ${line.text}`;
+      box.append(row);
+    }
+    els.exampleList.append(box);
+  }
+}
+
+export function showLostGame() {
+  showError('This game is no longer here. Start a new game.', false);
+  show(els.again, true);
 }
 
 export function clearInputs() {

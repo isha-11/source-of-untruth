@@ -86,7 +86,7 @@ console.log(`Mode: ${mode}`);
 console.log(`Provider: ${provider.baseUrl}`);
 console.log(`Model: ${provider.model}`);
 if (mode === 'scripted') console.log('Scripted mode never calls a model.');
-console.log('Chats are saved. The AI provider logs them. Do not type personal information.');
+console.log('This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. Do not type personal information.');
 
 const shutdown = async () => {
   await started.close();

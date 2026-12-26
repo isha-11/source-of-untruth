@@ -145,11 +145,20 @@ export function startVaultServer({
       const address = visitorAddress(req, { hosted });
       if (req.method === 'GET' && url.pathname === '/api/status') {
         const status = await usedBudget.status();
+        const closed = status.closedByProvider === true || status.dayCount >= status.daily;
+        const opensAt = closed
+          ? new Date(Date.UTC(
+            Number(status.day.slice(0, 4)),
+            Number(status.day.slice(5, 7)) - 1,
+            Number(status.day.slice(8, 10)) + 1,
+          )).toISOString()
+          : null;
         json(res, 200, {
           notice: NOTICE,
           live: livePlay === true,
-          closed: status.closedByProvider === true || status.dayCount >= status.daily,
-          closedMessage: status.closedByProvider === true || status.dayCount >= status.daily ? CLOSED_TODAY : null,
+          closed,
+          closedMessage: closed ? CLOSED_TODAY : null,
+          opensAt,
         });
         return;
       }

@@ -30,6 +30,12 @@ button { cursor: pointer; }
 h1 { font-size: 42px; line-height: 1.02; letter-spacing: -.045em; }
 h1 span { display: block; color: #8d939e; }
 .lead { color: #d5d8de; font-size: 15.5px; line-height: 1.4; }
+.wake, .examples { color: #d5d8de; font-size: 14.5px; line-height: 1.4; }
+.examples { display: grid; gap: 10px; max-height: 220px; overflow: auto; }
+.examples-label { color: #fff; }
+.example { border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; }
+.example b { display: block; font-weight: 500; margin-bottom: 6px; }
+.example p { color: #c5c9d1; font-size: 13.5px; }
 .hint { margin-top: 10px; font-size: 13.5px; line-height: 1.4; color: #c5c9d1; }
 form input:focus-visible { outline: 0; }
 .log { overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 8px 2px; scrollbar-width: none; }

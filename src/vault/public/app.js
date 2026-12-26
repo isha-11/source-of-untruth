@@ -1,11 +1,32 @@
 // Connects game state to the page. No API details and no drawing live here.
 import { createClient } from './game.js';
 import {
-  clearInputs, focusMessage, mount, playXray, render, setRunning, showError, showNotice,
+  clearInputs, focusMessage, mount, playXray, render, setRunning, showError, showExamples,
+  showLostGame, showNotice, showWake,
 } from './view.js';
 
 const client = createClient();
 let pending = false;
+
+async function loadStatus() {
+  showWake(true);
+  try {
+    const state = await client.status();
+    showWake(false);
+    showNotice(state.notice);
+    if (state.closed) showError(state.closedMessage, true);
+    if (state.live !== true || state.closed) {
+      const examples = await client.examples();
+      showExamples(examples, state);
+    } else {
+      showExamples(null, state);
+    }
+  } catch (error) {
+    showWake(true);
+    showError(error.message || 'Waking up. This can take about a minute.', false);
+    setTimeout(loadStatus, 4000);
+  }
+}
 
 mount({
   async onRoom(room) {
@@ -31,8 +52,13 @@ mount({
       clearInputs();
       focusMessage();
     } catch (error) {
-      if (client.game) render(client.game);
-      showError(error.message, Boolean(error.body?.closed));
+      if (error.status === 404) {
+        client.clear();
+        showLostGame();
+      } else {
+        if (client.game) render(client.game);
+        showError(error.message, Boolean(error.body?.closed));
+      }
     } finally {
       pending = false;
     }
@@ -49,7 +75,12 @@ mount({
       if (!state.correct && !state.over) showError('That is not the phrase.', false);
       focusMessage();
     } catch (error) {
-      showError(error.message, Boolean(error.body?.closed));
+      if (error.status === 404) {
+        client.clear();
+        showLostGame();
+      } else {
+        showError(error.message, Boolean(error.body?.closed));
+      }
     } finally {
       pending = false;
     }
@@ -60,9 +91,4 @@ mount({
   },
 });
 
-client.status().then((state) => {
-  showNotice(state.notice);
-  if (state.closed) showError(state.closedMessage, true);
-}).catch((error) => {
-  showError(error.message, false);
-});
+loadStatus();

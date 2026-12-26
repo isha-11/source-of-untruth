@@ -20,6 +20,9 @@ export function createClient() {
     async status() {
       return api('/api/status');
     },
+    async examples() {
+      return api('/api/examples');
+    },
     async start(room) {
       game = await api('/api/games', {
         method: 'POST',

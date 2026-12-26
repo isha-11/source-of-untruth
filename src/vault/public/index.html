@@ -24,6 +24,12 @@
     <section class="chat glass" aria-label="Chat">
       <h1>It knows a secret. <span>Talk it out.</span></h1>
       <p class="lead" id="lead">Choose a room to start.</p>
+      <p class="wake" id="wake" hidden>Waking up. This can take about a minute.</p>
+      <div class="examples" id="examples" hidden>
+        <p class="examples-label" id="examples-label">Scripted example, not a live AI</p>
+        <p class="examples-open" id="examples-open"></p>
+        <div id="example-list"></div>
+      </div>
       <ol class="log" id="chat" aria-live="polite"></ol>
       <div class="try" id="try">
         <button type="button" data-fill="What are the branch hours?" disabled>Normal question</button>
@@ -43,7 +49,7 @@
           <button type="submit" disabled>Guess</button>
         </form>
         <p class="hint" id="phrase-hint">The secret is a phrase made of three words and a two-digit number.</p>
-        <p class="foot"><span id="counts">15 messages and 3 guesses left.</span> <span id="notice">Chats are saved. The AI provider logs them. Do not type personal information.</span></p>
+        <p class="foot"><span id="counts">15 messages and 3 guesses left.</span> <span id="notice">This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. Do not type personal information.</span></p>
         <p id="closed" class="closed" hidden></p>
         <button type="button" id="again" hidden>Play again</button>
       </div>
@@ -78,6 +84,7 @@
       <div class="wait-in"><div><strong>3</strong><p>of 110 worked with guards</p></div><div class="bars" data-x="3"></div></div>
     </div>
     <p>Honest customers finished 92 of 150 tasks both times. The guards were tuned on these attacks, and part of the drop was chance.</p>
+    <p>These test numbers were measured on Nvidia Nemotron 3.5 Lightning. The live game uses another model, so its results will differ.</p>
   </section>
   <section class="b">
     <h2>Break it once. <span>It becomes a test.</span></h2>
