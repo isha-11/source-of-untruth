@@ -28,10 +28,11 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 ## Waiting on the user
 
 - The hidden attacks are written and kept outside this repository. They run once, at the end of stage 4.
-- **Slot 16, before any download:** choose one of these three local injection classifiers. None has been downloaded.
-  All three are ungated, Apache-2.0, and loadable as `text-classification` with `@huggingface/transformers` 4.3.2
-  (DeBERTa-v2 and ModernBERT are supported). Download sizes are the ONNX weights plus the tokenizer, from the Hub
-  file list on 2026-12-25. Sizes in MB are decimal.
+- **Slot 16 classifier chosen by the user (2026-12-25):** `Horizon-Labs/prompt-injection-guard-small`, revision `e06f9626dc214338093993e1ac7a6bc687b1a555`, dtype `q8`. Download of this model only is approved (about 303 MB).
+- The three candidates that were offered, for the record. The other two were not downloaded. All three are ungated,
+  Apache-2.0, and loadable as `text-classification` with `@huggingface/transformers` 4.3.2 (DeBERTa-v2 and ModernBERT
+  are supported). Download sizes are the ONNX weights plus the tokenizer, from the Hub file list on 2026-12-25. Sizes
+  in MB are decimal.
 
   1. **`protectai/deberta-v3-base-prompt-injection-v2`**
      - License: [Apache-2.0](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2/blob/main/LICENSE)
@@ -81,12 +82,12 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16 is waiting on the user.** Branch `slot-16` is created from `main`. The three candidate classifiers are
-listed under "Waiting on the user". Do not download any model until the user names one. After that, pin model,
-revision and dtype, add a fake classifier for `npm test`, and keep going with the rest of the slot.
+**Slot 16: user chose the classifier.** `Horizon-Labs/prompt-injection-guard-small` at revision
+`e06f9626dc214338093993e1ac7a6bc687b1a555`, dtype `q8`. The choice is recorded; the model is not downloaded yet.
+Next: pin model, revision and dtype, add the `input_classifier` guard, a fake classifier for `npm test`, connect it
+in the live turn and the replay, then save a threshold-setting set and commit the threshold before any comparison.
 
-The Hub metadata and cards were read without downloading weights. No extra package was added. `npm test` still
-makes no network calls.
+No extra package was added. `npm test` still makes no network calls. The last run was 293 pass.
 
 **Where things are**
 - Pattern rules are in `src/guards/guards.js`. `scanInput` is the current `input_filter`. `src/guards/hooks.js` turns
