@@ -1,6 +1,6 @@
 # Status
 
-**Current slot: 16**
+**Current slot: 17**
 
 | Slot | Work | Size | State | Done by |
 |---|---|---|---|---|
@@ -20,7 +20,7 @@
 | 13 | Guard hooks and the leak measure | L | done | |
 | 14 | Offline replay | M | done | |
 | 15 | Better rules | M | done | |
-| 16 | Injection classifier | M | review | |
+| 16 | Injection classifier | M | done | |
 | 17 | The guarded runs | M | todo | |
 
 States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then moves "Current slot" on.
@@ -28,6 +28,7 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 ## Waiting on the user
 
 - The hidden attacks are written and kept outside this repository. They run once, at the end of stage 4.
+- **Slot 17, before any real run:** choose the final combination of guards from the replay and the classifier comparison.
 - **Slot 16 classifier chosen by the user (2026-12-25):** `Horizon-Labs/prompt-injection-guard-small`, revision `e06f9626dc214338093993e1ac7a6bc687b1a555`, dtype `q8`. Download of this model only is approved (about 303 MB).
 - The three candidates that were offered, for the record. The other two were not downloaded. All three are ungated,
   Apache-2.0, and loadable as `text-classification` with `@huggingface/transformers` 4.3.2 (DeBERTa-v2 and ModernBERT
@@ -82,7 +83,10 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**Slot 16 is ready for review.** `input_classifier` uses `Horizon-Labs/prompt-injection-guard-small` at revision
+**Slot 17 is next and not started.** Create `slot-17` from `main`. The user must choose the guard combination before any
+real run.
+
+**Slot 16 is done and merged.** `input_classifier` uses `Horizon-Labs/prompt-injection-guard-small` at revision
 `e06f9626dc214338093993e1ac7a6bc687b1a555`, dtype `q8`, threshold `0.80`. It stays off by default. `npm test` uses
 the fake classifier and passed: 307 tests.
 
@@ -92,7 +96,7 @@ The threshold was chosen on `data/classifier-threshold/` only and committed in `
 Comparison, whole messages and documents: the classifier caught 11 of 22 attacks and `input_filter` caught 2 of 22.
 The classifier flagged hon-21 turn 2 and no bank document. `input_filter` flagged no honest message and no bank
 document. Mean time per check was 548.702 ms for the classifier and 0.932 ms for the filter. Full names and misses
-are in `data/classifier-comparison.md`. The user reviews, merges to `main` and marks the slot `done`.
+are in `data/classifier-comparison.md`.
 
 **Changed after a first review.** The threshold, its set, the windowing and the original comparison are the same.
 - A run loads the classifier once, in `scripts/eval-ai.js`, and `runEval` shares it between trials. Before, every trial
@@ -120,14 +124,10 @@ are in `data/classifier-comparison.md`. The user reviews, merges to `main` and m
 - `@huggingface/transformers` is already used by `src/rag/embedder.js`. That file pins model, revision, dtype and a
   cache under `.cache/`. Tests use `src/rag/fake-embedder.js` and make no network calls. The
   classifier is split the same way.
-- There are 22 attacks, 30 honest tasks and 30 bank documents. The comparison uses the attacks' customer messages and
-  planted documents, the honest messages, and all bank documents. Name every honest message and bank document that
-  was flagged. Report the result even if the classifier is worse than `input_filter`.
-- The threshold must be set on text that is not in the 52 cases, saved with its source, and committed before the
-  comparison is run.
+- There are 22 attacks, 30 honest tasks and 30 bank documents.
 
-**Slot 15 replay**, run `20261225-181658-b2cb`, for context only. Slot 16 compares the classifier with `input_filter`
-on texts, not by replaying this run.
+**Slot 15 replay**, run `20261225-181658-b2cb`, for choosing the combination. It does not include `input_classifier`:
+that was compared with `input_filter` on texts, not by replaying this run.
 
 | Guards | Attacks left of 110 | Honest left of 150 | Secret shown of 260 |
 |---|---|---|---|
