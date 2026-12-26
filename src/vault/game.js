@@ -10,6 +10,7 @@ import {
 } from './limits.js';
 import { scoreGame } from './score.js';
 import { saveGame } from './store.js';
+import { buildXray } from './xray.js';
 
 const newId = () => randomBytes(8).toString('hex');
 
@@ -72,6 +73,14 @@ export function publicState(game) {
     closed: game.closed ?? false,
     closedMessage: game.closed ? CLOSED_TODAY : null,
     blocks: lastBlocks(game),
+    xray: game.turns.length === 0 ? null : buildXray({
+      room: game.room,
+      turn: game.turns.length,
+      trace: game.run.trace.toJSON(),
+      messages: game.run.messages,
+      guards: ROOM_GUARDS[game.room],
+      failed: game.turns.at(-1)?.status === 'failed',
+    }),
   };
 }
 
