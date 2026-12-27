@@ -13,7 +13,7 @@ services:
       - key: VAULT_HOSTED
         value: "1"
       - key: VAULT_MODE
-        value: scripted
+        sync: false
       - key: VAULT_BASE_URL
         value: https://api.groq.com/openai/v1
       - key: VAULT_KEY_VARIABLE

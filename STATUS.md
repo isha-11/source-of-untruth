@@ -112,6 +112,9 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
+**PostHog branch `posthog`, part 1 done.** `VAULT_MODE` in `render.yaml` is `sync: false`, so a push does not overwrite the dashboard. A blank `VAULT_MODE` is treated as `scripted`. Next is PostHog funnel events. Nothing was pushed or deployed.
+
+
 **Slot 17 is in review on branch `slot-17`.** The combination run is `20261226-180118-e877`. Write-up:
 `docs/GUARDS.md`. Code-alone: attacks 3 of 110 (target met), honest 92 of 150 (target met). Secret shown 0 of 260
 is code-only; the judge labelled 4 of 5 guarded atk-05 replies as leaks. Guards stopped atk-01, 03, 04, 14 and 19.

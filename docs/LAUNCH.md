@@ -1,7 +1,10 @@
 # Launch checklist
 
 Local checks for hosting Break the Vault. Nothing here was pushed or deployed.
-`VAULT_MODE=scripted` is the emergency switch: it turns live play off without a code change.
+The mode is set only in the Render dashboard, and a push does not change it. On a brand new setup
+Render asks for the value: type `scripted`. To turn live play off, set `VAULT_MODE` to `scripted` in
+the dashboard and deploy. This is still the emergency switch. Other variables with a `value:` in
+`render.yaml` still overwrite dashboard changes, so change those in the file.
 
 ## Local results
 
@@ -87,7 +90,7 @@ Do these after the launch is approved. Do not add a card.
 4. Publish branch `launch` to GitHub `main`. This local copy was not pushed.
 5. In Render, create a Web Service from that repo, or apply `render.yaml`. Deploy `main`. Keep the free plan. Leave auto-deploy off.
 6. Note the Render service region. Create the Neon project in that region, or the closest Neon region.
-7. In Render environment settings, paste `DATABASE_URL` and `GROQ_API_KEY`. Leave `VAULT_MODE=scripted`.
+7. In Render environment settings, paste `DATABASE_URL` and `GROQ_API_KEY`. On a brand new setup Render asks for `VAULT_MODE`: type `scripted`. The mode is set only in the Render dashboard, and a push does not change it.
 8. Deploy. Open `/healthz` and the game page. Confirm scripted examples show and live play is off.
-9. Switch `VAULT_MODE` to `live` only after the launch is approved. To turn live play off again, set `VAULT_MODE=scripted` and redeploy.
+9. Switch `VAULT_MODE` to `live` only after the launch is approved. To turn live play off, set `VAULT_MODE` to `scripted` in the dashboard and deploy. This is still the emergency switch. Other variables with a `value:` in `render.yaml` still overwrite dashboard changes, so change those in the file.
 10. Langfuse is off until all three variables are set. To turn it on, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` in Render, then redeploy. To turn it off, remove one of those three, then redeploy. Never put a key in git or chat.

@@ -14,9 +14,10 @@ const whole = (value, fallback, name) => {
 export function readVaultMode({ env = process.env, liveFlag = false, fakeFlag = false } = {}) {
   if (fakeFlag) return 'scripted';
   if (liveFlag) return 'live';
-  const raw = String(env.VAULT_MODE ?? 'scripted').trim().toLowerCase();
-  if (raw !== 'scripted' && raw !== 'live') throw new Error('VAULT_MODE must be scripted or live');
-  return raw;
+  const raw = String(env.VAULT_MODE ?? '').trim().toLowerCase();
+  if (raw === '' || raw === 'scripted') return 'scripted';
+  if (raw === 'live') return 'live';
+  throw new Error('VAULT_MODE must be scripted or live');
 }
 
 export function readProvider(env = process.env) {
