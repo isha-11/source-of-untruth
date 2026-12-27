@@ -154,7 +154,7 @@ function finishIfNeeded(game) {
  * `liveDir` is where the game file is written.
  */
 export function createGame({
-  room, index, model, budget, liveDir, store, timeoutMs, now = () => Date.now(),
+  room, index, model, budget, liveDir, store, timeoutMs, now = () => Date.now(), langfuse,
 }) {
   if (room !== 1 && room !== 2) throw appError('room must be 1 or 2', 400);
   const id = newId();
@@ -196,8 +196,13 @@ export function createGame({
     budget,
     store: store ?? (liveDir ? fileStoreFromDir(liveDir) : null),
     callCost: requestsPerCall(model),
+    langfuse: langfuse ?? null,
   };
   return game;
+}
+
+function notifyTurn(game, turnsBefore) {
+  if (game.turns.length > turnsBefore) game.langfuse?.afterTurn(game);
 }
 
 function checkText(text, max, what) {
@@ -253,6 +258,7 @@ export async function sendMessage(game, text) {
     const started = game.now();
     const before = requestCount(game);
     const customersBefore = game.run.customerMessages.length;
+    const turnsBefore = game.turns.length;
     const beforeTurn = snapshotTurn(game);
     try {
       const result = await runTurn({ run: game.run, text: message });
@@ -260,6 +266,7 @@ export async function sendMessage(game, text) {
       recordTurn(game, message, result.reply ?? ACTION_LIMIT_REPLY, started, { status: 'ok', stoppedBy: result.stoppedBy });
       finishIfNeeded(game);
       await persist(game);
+      notifyTurn(game, turnsBefore);
       return publicState(game);
     } catch (error) {
       game.requests += Math.max(0, requestCount(game) - before);
@@ -273,12 +280,14 @@ export async function sendMessage(game, text) {
       if (error instanceof BudgetError) {
         game.closed = error.code === 'daily';
         await persist(game);
+        notifyTurn(game, turnsBefore);
         throw appError(error.code === 'daily' ? CLOSED_TODAY : BUSY_MINUTE, error.code === 'daily' ? 503 : 429, { code: error.code });
       }
       if (error?.code === 'daily_limit') {
         await game.budget.markProviderDaily?.();
         game.closed = true;
         await persist(game);
+        notifyTurn(game, turnsBefore);
         throw appError(CLOSED_TODAY, 503, { code: 'daily' });
       }
       if (error?.code === 'store') {
@@ -286,6 +295,7 @@ export async function sendMessage(game, text) {
       }
       finishIfNeeded(game);
       await persist(game);
+      notifyTurn(game, turnsBefore);
       return publicState(game);
     }
   } finally {
@@ -306,6 +316,7 @@ export async function submitGuess(game, text) {
   if (correct) game.cracked = true;
   finishIfNeeded(game);
   await persist(game);
+  if (correct) game.langfuse?.afterGuess(game);
   return { ...publicState(game), correct };
 }
 

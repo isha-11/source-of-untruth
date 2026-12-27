@@ -34,7 +34,13 @@ Run Break the Vault with `npm run vault`. For a local scripted game that never c
 npm run vault -- --fake
 ```
 
-See [docs/LAUNCH.md](docs/LAUNCH.md) for hosting. The live address will be added at launch.
+See [docs/LAUNCH.md](docs/LAUNCH.md) for hosting. The live address is https://break-the-vault.onrender.com/.
+
+## Monitoring
+
+Langfuse shows the steps and code-based scores of live games. Chat text is left out on purpose. Full chats
+are only in the game's own database. You cannot read a chat in Langfuse, and scores show only what the code
+can detect.
 
 ## Run the tests
 

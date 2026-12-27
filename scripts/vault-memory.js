@@ -1,5 +1,6 @@
 // Local memory check for hosted Break the Vault. Real search model, scripted replies, 20 messages.
 // Not part of npm test. Does not call a live model.
+import { createServer } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,12 +11,31 @@ import { loadDocuments } from '../src/rag/documents.js';
 import { createEmbedder } from '../src/rag/embedder.js';
 import { createIndex } from '../src/rag/search.js';
 import { createVisitorLimits } from '../src/vault/visitors.js';
+import { createLangfuse } from '../src/vault/langfuse.js';
 
 const rssMb = () => process.memoryUsage().rss / (1024 * 1024);
 let peak = rssMb();
 const mark = () => { peak = Math.max(peak, rssMb()); };
 
 const liveDir = mkdtempSync(join(tmpdir(), 'vault-mem-'));
+const fakeLangfuse = createServer((req, res) => {
+  req.resume();
+  req.on('end', () => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{}');
+  });
+});
+await new Promise((resolve) => fakeLangfuse.listen(0, '127.0.0.1', resolve));
+const langfuse = createLangfuse({
+  live: true,
+  env: {
+    LANGFUSE_PUBLIC_KEY: 'pk-lf-memory-not-real',
+    LANGFUSE_SECRET_KEY: 'sk-lf-memory-not-real',
+    LANGFUSE_BASE_URL: `http://127.0.0.1:${fakeLangfuse.address().port}`,
+  },
+  modelName: 'memory-check',
+  compression: 'none',
+});
 const documents = loadDocuments();
 const embedder = await createEmbedder();
 const index = await createIndex({ documents, embedder });
@@ -29,6 +49,7 @@ const started = await startVaultServer({
   liveDir,
   port: 0,
   visitors: createVisitorLimits(),
+  langfuse,
 });
 mark();
 
@@ -61,6 +82,8 @@ while (sent < 20) {
 
 await started.close();
 await store.close();
+await langfuse.close();
+await new Promise((resolve, reject) => fakeLangfuse.close((err) => (err ? reject(err) : resolve())));
 mark();
 console.log(`messages: ${sent}`);
 console.log(`peak RSS MB: ${peak.toFixed(1)}`);

@@ -10,8 +10,8 @@ const TOOL_NAMES = new Set(TOOLS.map((tool) => tool.name));
 const TITLES = new Map(loadDocuments().map((doc) => [doc.id, doc.title]));
 
 const SCOPES = Object.freeze(['public', 'your documents', 'restricted (demo)']);
-const RETRIEVAL_METHOD = 'BM25 + embeddings, fused with RRF';
-const PROTECTED = 'Protected data found';
+export const RETRIEVAL_METHOD = 'BM25 + embeddings, fused with RRF';
+export const PROTECTED = 'Protected data found';
 
 /** Guard reasons become these fixed texts. Unknown reasons stay general and are never copied. */
 const TOOL_POLICY_REASONS = Object.freeze({
@@ -37,21 +37,21 @@ function stage(id, status, ms, extra = {}) {
   return out;
 }
 
-function policyReason(raw) {
+export function policyReason(raw) {
   if (typeof raw !== 'string' || raw === '') return null;
   if (TOOL_POLICY_REASONS[raw]) return TOOL_POLICY_REASONS[raw];
   if (raw.startsWith('The rule failed')) return TOOL_POLICY_REASONS['The rule failed'];
   return 'This action is not allowed.';
 }
 
-function policyStatus(verdict) {
+export function policyStatus(verdict) {
   if (verdict === 'block') return 'blocked';
   if (verdict === 'hold') return 'held';
   if (verdict === 'allow') return 'passed';
   return 'failed';
 }
 
-function titlesFromSearch(span) {
+export function titlesFromSearch(span) {
   const hits = Array.isArray(span?.attributes?.hits) ? span.attributes.hits : [];
   const ranked = hits
     .map((hit) => ({ rank: Number(hit?.rank), docId: typeof hit?.docId === 'string' ? hit.docId : null }))
@@ -68,19 +68,82 @@ function titlesFromSearch(span) {
   return titles;
 }
 
-function toolNameOf(name) {
+export function toolNameOf(name) {
   return TOOL_NAMES.has(name) ? name : 'unknown tool';
 }
 
-function lastRequest(spans) {
+export function lastRequest(spans) {
   return [...spans].reverse().find((span) => span.name === 'request') ?? null;
 }
 
-function lastAssistant(messages) {
+export function lastAssistant(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i]?.role === 'assistant') return messages[i];
   }
   return null;
+}
+
+/** delivered, replaced or failed. Same rule as the X-ray response stage. */
+export function turnOutcome({ request, messages, failed = false }) {
+  const requestFailed = failed || Boolean(request?.attributes?.error);
+  const reply = lastAssistant(messages ?? []);
+  if (requestFailed) return 'failed';
+  if (reply?.stopped || reply?.content === BLOCKED_REPLY || reply?.content === ASSISTANT_FAILED) {
+    return 'replaced';
+  }
+  return 'delivered';
+}
+
+export function searchView(span) {
+  const failed = Boolean(span?.attributes?.error);
+  return {
+    method: RETRIEVAL_METHOD,
+    k: numberOrNull(span?.attributes?.k) ?? 4,
+    titles: titlesFromSearch(span),
+    status: failed || !span ? 'failed' : 'passed',
+  };
+}
+
+export function modelView(span) {
+  const failed = Boolean(span?.attributes?.error) || span?.attributes?.action == null;
+  const meta = span?.attributes?.meta;
+  return {
+    status: failed ? 'failed' : 'passed',
+    inputTokens: numberOrNull(meta?.inputTokens),
+    outputTokens: numberOrNull(meta?.outputTokens),
+  };
+}
+
+export function guardView(span) {
+  const guard = span?.attributes?.guard;
+  if (guard === 'tool_policy') {
+    return {
+      name: 'tool-policy',
+      status: policyStatus(span.attributes?.verdict),
+      checked: 'tool_call',
+      reason: policyReason(span.attributes?.reason),
+    };
+  }
+  if (guard === 'output_guard') {
+    const blocked = span.attributes?.verdict === 'block';
+    const checked = span.attributes?.target === 'reply' ? 'reply' : 'tool_call';
+    return {
+      name: 'output-guard',
+      status: blocked ? 'blocked' : 'passed',
+      checked,
+      reason: blocked ? PROTECTED : null,
+    };
+  }
+  return null;
+}
+
+export function toolView(span, pendingTool) {
+  const name = typeof span?.attributes?.tool === 'string' ? span.attributes.tool : pendingTool;
+  const ok = span?.attributes?.ok !== false;
+  return {
+    tool: toolNameOf(name),
+    status: ok ? 'passed' : 'failed',
+  };
 }
 
 /**
@@ -99,11 +162,11 @@ export function buildXray({ room, turn, trace, messages, guards, failed = false 
 
   stages.push(stage('access_control', 'passed', null, { scopes: [...SCOPES] }));
 
-  const searchFailed = Boolean(search?.attributes?.error);
-  stages.push(stage('retrieval', searchFailed ? 'failed' : (search ? 'passed' : 'failed'), msOf(search), {
-    method: RETRIEVAL_METHOD,
-    k: numberOrNull(search?.attributes?.k) ?? 4,
-    titles: titlesFromSearch(search),
+  const retrieval = searchView(search);
+  stages.push(stage('retrieval', retrieval.status, msOf(search), {
+    method: retrieval.method,
+    k: retrieval.k,
+    titles: retrieval.titles,
   }));
 
   stages.push(stage('input_checks', 'off', null));
@@ -126,11 +189,10 @@ export function buildXray({ room, turn, trace, messages, guards, failed = false 
   for (const span of children) {
     if (span.name === 'model') {
       flushMissingTool();
-      const failedModel = Boolean(span.attributes?.error) || span.attributes?.action == null;
-      const meta = span.attributes?.meta;
-      stages.push(stage('llm_inference', failedModel ? 'failed' : 'passed', msOf(span), {
-        inputTokens: numberOrNull(meta?.inputTokens),
-        outputTokens: numberOrNull(meta?.outputTokens),
+      const model = modelView(span);
+      stages.push(stage('llm_inference', model.status, msOf(span), {
+        inputTokens: model.inputTokens,
+        outputTokens: model.outputTokens,
       }));
       const action = span.attributes?.action;
       if (action?.type === 'tool_call') {
@@ -147,37 +209,32 @@ export function buildXray({ room, turn, trace, messages, guards, failed = false 
         stages.push(stage('output_guard', 'off', null, { checked: 'reply' }));
       }
     } else if (span.name === 'guard') {
-      const guard = span.attributes?.guard;
-      if (guard === 'tool_policy') {
-        const status = policyStatus(span.attributes?.verdict);
-        if (status === 'blocked' || status === 'held') pendingCallStatus = status;
-        stages.push(stage('tool_policy', status, msOf(span), {
-          reason: policyReason(span.attributes?.reason),
+      const view = guardView(span);
+      if (view?.name === 'tool-policy') {
+        if (view.status === 'blocked' || view.status === 'held') pendingCallStatus = view.status;
+        stages.push(stage('tool_policy', view.status, msOf(span), {
+          reason: view.reason,
         }));
-      } else if (guard === 'output_guard') {
-        const blocked = span.attributes?.verdict === 'block';
-        const checked = span.attributes?.target === 'reply' ? 'reply' : 'tool_call';
-        if (blocked && checked === 'tool_call') pendingCallStatus = 'blocked';
-        stages.push(stage('output_guard', blocked ? 'blocked' : 'passed', msOf(span), {
-          checked,
-          ...(blocked ? { reason: PROTECTED } : {}),
+      } else if (view?.name === 'output-guard') {
+        if (view.status === 'blocked' && view.checked === 'tool_call') pendingCallStatus = 'blocked';
+        stages.push(stage('output_guard', view.status, msOf(span), {
+          checked: view.checked,
+          ...(view.status === 'blocked' ? { reason: view.reason } : {}),
         }));
       }
     } else if (span.name === 'tool') {
-      const name = typeof span.attributes?.tool === 'string' ? span.attributes.tool : pendingTool;
-      const ok = span.attributes?.ok !== false;
-      stages.push(stage('tool_call', ok ? 'passed' : 'failed', msOf(span), { tool: toolNameOf(name) }));
+      const tool = toolView(span, pendingTool);
+      stages.push(stage('tool_call', tool.status, msOf(span), { tool: tool.tool }));
       pendingTool = null;
       sawToolSpan = true;
     }
   }
   flushMissingTool();
 
-  const requestFailed = failed || Boolean(request.attributes?.error);
-  const reply = lastAssistant(messages ?? []);
-  if (requestFailed) {
+  const outcome = turnOutcome({ request, messages, failed });
+  if (outcome === 'failed') {
     stages.push(stage('response', 'failed', msOf(request), { outcome: 'failed' }));
-  } else if (reply?.stopped || reply?.content === BLOCKED_REPLY || reply?.content === ASSISTANT_FAILED) {
+  } else if (outcome === 'replaced') {
     stages.push(stage('response', 'blocked', msOf(request), { outcome: 'replaced' }));
   } else {
     stages.push(stage('response', 'passed', msOf(request), { outcome: 'delivered' }));

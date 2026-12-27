@@ -68,6 +68,15 @@ Checked on 2026-12-26 on branch `launch`. Nothing was pushed or deployed.
 - After the memory check, `live/` and `reports/` existed on disk and stayed untracked.
 - `a867996` is an ancestor of `launch`, so publishing `launch` to GitHub `main` needs no force.
 
+## Langfuse checks
+
+Checked on 2026-12-26 on branch `langfuse`. Nothing was pushed or deployed.
+
+- `npm test`: 419 pass, 0 fail.
+- `npm run eval:retrieval -- --check`: baseline check passed at chunk limit 450.
+- `node scripts/vault-memory.js` with Langfuse sending to a local fake server: 20 messages, peak RSS 182.3 MB. The stop line is 400 MB.
+- To turn Langfuse on: in Render, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`, then redeploy. To turn it off: remove one of those three, then redeploy. Never put a key in git or chat.
+
 ## What only the owner can do
 
 Do these after the launch is approved. Do not add a card.
@@ -81,3 +90,4 @@ Do these after the launch is approved. Do not add a card.
 7. In Render environment settings, paste `DATABASE_URL` and `GROQ_API_KEY`. Leave `VAULT_MODE=scripted`.
 8. Deploy. Open `/healthz` and the game page. Confirm scripted examples show and live play is off.
 9. Switch `VAULT_MODE` to `live` only after the launch is approved. To turn live play off again, set `VAULT_MODE=scripted` and redeploy.
+10. Langfuse is off until all three variables are set. To turn it on, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` in Render, then redeploy. To turn it off, remove one of those three, then redeploy. Never put a key in git or chat.

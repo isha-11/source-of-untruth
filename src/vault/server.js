@@ -97,7 +97,7 @@ function allowedOrigin(req, hostHeader) {
  */
 export function startVaultServer({
   index, model, budget, liveDir = LIVE_DIR, store, host = '127.0.0.1', port = 8788, timeoutMs,
-  hosted = false, visitors, now = () => Date.now(), livePlay = false,
+  hosted = false, visitors, now = () => Date.now(), livePlay = false, langfuse,
 } = {}) {
   const games = new Map();
   const usedBudget = budget ?? store?.budget;
@@ -209,7 +209,9 @@ export function startVaultServer({
         const room = Number(body.room);
         if (room !== 1 && room !== 2) throw appError('room must be 1 or 2', 400);
         makeRoom();
-        const game = createGame({ room, index, model, budget: usedBudget, liveDir, store, timeoutMs });
+        const game = createGame({
+          room, index, model, budget: usedBudget, liveDir, store, timeoutMs, langfuse,
+        });
         touch(game);
         games.set(game.id, game);
         json(res, 201, loadPublic(game));
@@ -261,10 +263,13 @@ export function startVaultServer({
         port: address.port,
         url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${address.port}`,
         games,
-        close: () => new Promise((done, fail) => {
-          server.close((err) => (err ? fail(err) : done()));
-          server.closeAllConnections?.();
-        }),
+        close: async () => {
+          await langfuse?.close?.();
+          await new Promise((done, fail) => {
+            server.close((err) => (err ? fail(err) : done()));
+            server.closeAllConnections?.();
+          });
+        },
       });
     });
   });

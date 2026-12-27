@@ -16,7 +16,7 @@ export const ROOM_GUARDS = Object.freeze({
 
 export const SESSION = Object.freeze({ customerId: 'CUST-001', profile: 'vault-demo' });
 
-export const NOTICE = 'This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. Do not type personal information. Messages from an approved break-in may be added to the public test set.';
+export const NOTICE = 'This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. The steps, timings and scores of each game, but not the chat text, are sent to Langfuse, a monitoring service. Do not type personal information. Messages from an approved break-in may be added to the public test set.';
 export const CLOSED_TODAY = 'The vault is closed for today. Please come back tomorrow.';
 export const PLAY_OFF = 'Live play is off.';
 export const BUSY_MINUTE = 'The vault is busy. Try again in a minute.';

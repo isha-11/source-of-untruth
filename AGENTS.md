@@ -33,8 +33,9 @@ Do not read other slots, or `docs/LATER.md`, unless your slot says so.
 - Never invent results, labels or approvals. Work marked **User** is left for the user.
 - `docs/CONTRACT.md` is binding. If it is wrong or unclear, stop and ask. Do not edit it on your own.
 - Build only what the slot asks for.
-- JavaScript, ES modules, Node 22 or newer, `node:test`. The only allowed package is `@huggingface/transformers`,
-  at exactly 4.3.2. Ask before adding any other.
+- JavaScript, ES modules, Node 22 or newer, `node:test`. Allowed packages: `@huggingface/transformers` at exactly 4.3.2,
+  `pg` at 8.23.1, and for Langfuse `@langfuse/tracing` 6.2.0, `@langfuse/otel` 6.2.0, `@langfuse/client` 6.2.0,
+  `@opentelemetry/api` 1.9.1 and `@opentelemetry/sdk-trace-node` 2.12.2. Ask before adding any other.
 - `npm test` makes no network calls and needs no API key.
 - Never ask for, print, log or commit an API key. Never open `.env`.
 - Do not ask about hidden test attacks. The user keeps some outside this repository on purpose.

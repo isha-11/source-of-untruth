@@ -11,6 +11,7 @@ import {
 import { NOTICE } from '../src/vault/limits.js';
 import { LIVE_DIR, openStore } from '../src/vault/store.js';
 import { startVaultServer } from '../src/vault/server.js';
+import { createLangfuse } from '../src/vault/langfuse.js';
 import { loadDocuments } from '../src/rag/documents.js';
 import { createEmbedder } from '../src/rag/embedder.js';
 import { createFakeEmbedder } from '../src/rag/fake-embedder.js';
@@ -76,20 +77,28 @@ const store = await openStore({
   perMinute: limits.perMinute,
 });
 await store.purgeExpired();
+const langfuse = createLangfuse({
+  live: mode === 'live',
+  env: process.env,
+  modelName: provider.model,
+});
 const started = await startVaultServer({
   index, model, budget: store.budget, store, liveDir: LIVE_DIR, port,
   host: hosted ? '0.0.0.0' : '127.0.0.1',
   hosted,
   livePlay: mode === 'live',
+  langfuse,
 });
 console.log(`Break the Vault at ${started.url}`);
 console.log(`Mode: ${mode}`);
 console.log(`Provider: ${provider.baseUrl}`);
 console.log(`Model: ${provider.model}`);
 if (mode === 'scripted') console.log('Scripted mode never calls a model.');
+console.log(langfuse.on ? 'Langfuse: on' : 'Langfuse: off');
 console.log(NOTICE);
 
 const shutdown = async () => {
+  await langfuse.close();
   await started.close();
   await store.close();
   process.exit(0);
