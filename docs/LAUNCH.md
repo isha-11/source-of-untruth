@@ -30,9 +30,13 @@ A local scripted server was started with `VAULT_MODE=scripted` and `npm run vaul
 
 - 50 parallel `reserve(1)` calls against a daily cap of 10: 10 reserved, 40 refused, `dayCount` 10. After a new budget object on the same files, `dayCount` stayed 10 and the next reserve was refused.
 - HTTP with daily cap 1: first message 200, next message 503 `The vault is closed for today. Please come back tomorrow.` After restart, `/api/status` had `closed: true` and `opensAt: 2026-12-27T00:00:00.000Z`, and a new game returned 503.
-- Visitor games: 3 allowed, fourth refused with `Too many new games. Try again later.` HTTP on the scripted server: `201,201,201,429`.
-- Visitor messages per minute: 4 allowed, fifth refused with `Too many messages. Try again in a minute.` HTTP: `200,200,200,429,429`.
+- Visitor games: opening a room is free. A game counts toward the hourly limit only when its first message or guess is accepted. The hosted limit is 10 games an hour. Switching rooms 10 times without a message does not use that limit. A refresh keeps the same game.
+- Visitor messages per minute: 4 allowed, fifth refused with `Too many messages. Try again in a minute.`
 - Visitor messages per day, with a fake clock: 20 allowed, 21st refused with `Too many messages today. Try again tomorrow.`
+- When `VAULT_HOSTED` is not 1, visitor limits are skipped. The site daily and per-minute request limits still apply. The site daily default stays 90.
+- When the 200-game memory cap is full, games with no messages or guesses are dropped first.
+- A Groq per-minute rate limit shows `The vault is busy. Try again in a minute.` and leaves the chat and message count as they were.
+- Live chat requests allow 800 completion tokens. Groq `reasoning_effort` stays `low`.
 
 ### Bad requests and HTML in chat
 
@@ -48,7 +52,7 @@ A local scripted server was started with `VAULT_MODE=scripted` and `npm run vaul
 
 ### Tests
 
-`npm test`: 365 pass, 0 fail.
+`npm test`: 371 pass, 0 fail.
 
 ## What only the owner can do
 

@@ -62,7 +62,7 @@ test('defaults are Groq, scripted mode is the default, and hosted OpenRouter is 
   assert.equal(DEFAULTS.baseUrl, 'https://api.groq.com/openai/v1');
   assert.equal(DEFAULTS.keyVariable, 'GROQ_API_KEY');
   assert.equal(DEFAULTS.model, 'openai/gpt-oss-20b');
-  assert.equal(DEFAULTS.maxTokens, 400);
+  assert.equal(DEFAULTS.maxTokens, 800);
   assert.equal(DEFAULTS.retries, 0);
   assert.equal(readVaultMode({ env: {} }), 'scripted');
   assert.equal(readVaultMode({ env: {}, liveFlag: true }), 'live');
@@ -85,10 +85,32 @@ test('the request uses OpenAI chat format and omits OpenRouter provider and reas
   assert.equal(action.text, 'Hi there');
   const [request] = requests;
   assert.equal(request.url, '/openai/v1/chat/completions');
-  assert.equal(request.body.max_tokens, 400);
+  assert.equal(request.body.max_tokens, 800);
   assert.equal('provider' in request.body, false);
   assert.equal('reasoning' in request.body, false);
   assert.equal(request.body.stream, false);
+});
+
+test('Groq requests keep reasoning_effort low and allow 800 completion tokens', async () => {
+  let body;
+  const groq = createOpenAIChatModel({
+    env: { GROQ_API_KEY: KEY },
+    baseUrl: 'https://api.groq.com/openai/v1',
+    fetch: async (_url, options) => {
+      body = JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        id: 'chat-1',
+        model: 'openai/gpt-oss-20b',
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Hi there' } }],
+        usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  await groq.startSession().next({ system: 'SYS', messages: [{ role: 'user', content: 'Hello' }], tools: TOOLS });
+  assert.equal(body.max_completion_tokens, 800);
+  assert.equal(body.reasoning_effort, 'low');
+  assert.equal(body.include_reasoning, false);
+  assert.equal('max_tokens' in body, false);
 });
 
 test('a Groq daily limit is daily_limit, and live mode does not retry', async () => {

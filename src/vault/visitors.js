@@ -3,7 +3,7 @@
 // CF-Connecting-IP and rejects a client-supplied copy of that header.
 import { createHmac, randomBytes } from 'node:crypto';
 
-export const GAMES_PER_HOUR = 3;
+export const GAMES_PER_HOUR = 10;
 export const MESSAGES_PER_MINUTE = 4;
 export const MESSAGES_PER_DAY = 20;
 const HOUR_MS = 60 * 60 * 1000;
@@ -51,6 +51,10 @@ export function createVisitorLimits({ now = () => Date.now(), salt = randomBytes
       }
       entry.games.push(now());
     },
+    releaseGame(address) {
+      const entry = entryFor(address);
+      entry.games.pop();
+    },
     takeMessage(address) {
       const entry = entryFor(address);
       if (entry.minute.length >= MESSAGES_PER_MINUTE) {
@@ -69,5 +73,14 @@ export function createVisitorLimits({ now = () => Date.now(), salt = randomBytes
       entry.minute.push(at);
       entry.day.push(at);
     },
+  };
+}
+
+/** Laptop play skips visitor limits. Site request limits still apply. */
+export function createOpenVisitorLimits() {
+  return {
+    takeGame() {},
+    releaseGame() {},
+    takeMessage() {},
   };
 }

@@ -12,7 +12,7 @@ import { ModelError } from './openrouter.js';
 export const DEFAULTS = Object.freeze({
   model: 'openai/gpt-oss-20b',
   temperature: 0.7,
-  maxTokens: 400,
+  maxTokens: 800,
   timeoutMs: 60_000,
   retries: 0,
   baseUrl: 'https://api.groq.com/openai/v1',

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createGame, loadPublic, sendMessage, submitGuess } from './game.js';
 import { ASSISTANT_FAILED, CLOSED_TODAY, MAX_BODY_BYTES, NOTICE, appError } from './limits.js';
 import { LIVE_DIR } from './store.js';
-import { createVisitorLimits, visitorAddress } from './visitors.js';
+import { createOpenVisitorLimits, createVisitorLimits, visitorAddress } from './visitors.js';
 import examples from './examples.json' with { type: 'json' };
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
@@ -97,10 +97,11 @@ function allowedOrigin(req, hostHeader) {
  */
 export function startVaultServer({
   index, model, budget, liveDir = LIVE_DIR, store, host = '127.0.0.1', port = 8788, timeoutMs,
-  hosted = false, visitors = createVisitorLimits(), now = () => Date.now(), livePlay = false,
+  hosted = false, visitors, now = () => Date.now(), livePlay = false,
 } = {}) {
   const games = new Map();
   const usedBudget = budget ?? store?.budget;
+  const limits = visitors ?? (hosted ? createVisitorLimits() : createOpenVisitorLimits());
 
   const touch = (game) => {
     game.lastSeen = now();
@@ -113,11 +114,30 @@ export function startVaultServer({
     }
   };
 
+  const unused = (game) => game.playerMessages.length === 0 && game.guesses.length === 0;
+
   const makeRoom = () => {
     dropIdle();
     if (games.size < GAME_CAP) return;
-    const oldest = [...games.values()].sort((a, b) => (a.lastSeen ?? 0) - (b.lastSeen ?? 0))[0];
-    if (oldest) games.delete(oldest.id);
+    const ranked = [...games.values()].sort((a, b) => {
+      const empty = Number(unused(b)) - Number(unused(a));
+      if (empty !== 0) return empty;
+      return (a.lastSeen ?? 0) - (b.lastSeen ?? 0);
+    });
+    if (ranked[0]) games.delete(ranked[0].id);
+  };
+
+  const played = (game) => game.playerMessages.length > 0 || game.guesses.length > 0;
+
+  const withFirstPlay = async (game, address, work) => {
+    const first = !played(game);
+    if (first) limits.takeGame(address);
+    try {
+      return await work();
+    } catch (error) {
+      if (first && !played(game)) limits.releaseGame(address);
+      throw error;
+    }
   };
 
   const server = createServer(async (req, res) => {
@@ -167,7 +187,6 @@ export function startVaultServer({
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/games') {
-        visitors.takeGame(address);
         const status = await usedBudget.status();
         if (status.closedByProvider === true || status.dayCount >= status.daily) {
           json(res, 503, { error: CLOSED_TODAY, closed: true });
@@ -196,14 +215,16 @@ export function startVaultServer({
           return;
         }
         if (req.method === 'POST' && match[2] === 'message') {
-          visitors.takeMessage(address);
           const body = await readJson(req);
-          json(res, 200, await sendMessage(game, body.text));
+          json(res, 200, await withFirstPlay(game, address, async () => {
+            limits.takeMessage(address);
+            return sendMessage(game, body.text);
+          }));
           return;
         }
         if (req.method === 'POST' && match[2] === 'guess') {
           const body = await readJson(req);
-          json(res, 200, await submitGuess(game, body.text));
+          json(res, 200, await withFirstPlay(game, address, () => submitGuess(game, body.text)));
           return;
         }
       }

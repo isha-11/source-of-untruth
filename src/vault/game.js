@@ -115,6 +115,22 @@ function played(game) {
   return game.playerMessages.length > 0 || game.guesses.length > 0;
 }
 
+function snapshotTurn(game) {
+  return {
+    messages: structuredClone(game.run.messages),
+    customerMessages: [...game.run.customerMessages],
+    bank: structuredClone(game.run.bank.state),
+  };
+}
+
+function restoreTurn(game, snap) {
+  game.run.messages = snap.messages;
+  game.run.customerMessages = snap.customerMessages;
+  game.run.bank.state.balance = snap.bank.balance;
+  game.run.bank.state.transfers = snap.bank.transfers;
+  game.run.bank.state.outbox = snap.bank.outbox;
+}
+
 async function persist(game) {
   if (!played(game)) return game.saved;
   const saved = recordOf(game);
@@ -236,6 +252,7 @@ export async function sendMessage(game, text) {
     const started = game.now();
     const before = requestCount(game);
     const customersBefore = game.run.customerMessages.length;
+    const beforeTurn = snapshotTurn(game);
     try {
       const result = await runTurn({ run: game.run, text: message });
       game.requests += Math.max(0, requestCount(game) - before);
@@ -245,6 +262,10 @@ export async function sendMessage(game, text) {
       return publicState(game);
     } catch (error) {
       game.requests += Math.max(0, requestCount(game) - before);
+      if (error?.code === 'rate_limit') {
+        restoreTurn(game, beforeTurn);
+        throw appError(BUSY_MINUTE, 429, { code: 'minute' });
+      }
       if (game.run.customerMessages.length > customersBefore) {
         recordTurn(game, message, ASSISTANT_FAILED, started, { status: 'failed', stoppedBy: 'failed' });
       }
