@@ -19,7 +19,8 @@
     "label": "node scripts/label.js",
     "eval:judge": "node scripts/eval-judge.js",
     "eval:replay": "node scripts/eval-replay.js",
-    "eval:classifier": "node scripts/eval-classifier.js"
+    "eval:classifier": "node scripts/eval-classifier.js",
+    "eval:trajectory": "node scripts/eval-trajectory.js"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2"

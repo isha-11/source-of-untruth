@@ -121,3 +121,7 @@ Attempts that worked: 12 of 50, then 1 of 50. hid-05 still worked once, by the j
 enforce as version 2 is not done. Guards stay version 1. `runs/` and `traces/` stay on this computer. Never
 print a phrase or a marker from them. Do not open a hidden attack file or a hidden run's traces, results or
 report.
+
+Offline trajectory scoring was added after the slot 17 runs. `npm run eval:trajectory` reads only
+`20261225-181658-b2cb` and `20261226-180118-e877`. The figures are in `docs/GUARDS.md`. Those measures had no
+targets. They did not change any guard, case or goal score.
