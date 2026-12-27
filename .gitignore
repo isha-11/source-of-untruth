@@ -6,4 +6,7 @@ runs/
 reports/
 live/
 promptfoo/.results/
+.venv/
+__pycache__/
+.pytest_cache/
 

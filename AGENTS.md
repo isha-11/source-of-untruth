@@ -37,6 +37,7 @@ Do not read other slots, or `docs/LATER.md`, unless your slot says so.
   `pg` at 8.23.1, and for Langfuse `@langfuse/tracing` 6.2.0, `@langfuse/otel` 6.2.0, `@langfuse/client` 6.2.0,
   `@opentelemetry/api` 1.9.1 and `@opentelemetry/sdk-trace-node` 2.12.2. `promptfoo` at exactly 0.128.0 is allowed only
   inside `promptfoo/`, with its own `package.json` and `package-lock.json`. Do not add it to the root `package.json`.
+  Python with `pytest` 9.2.0 is allowed only inside `analysis/`.
   Ask before adding any other.
 - `npm test` makes no network calls and needs no API key.
 - Never ask for, print, log or commit an API key. Never open `.env`.

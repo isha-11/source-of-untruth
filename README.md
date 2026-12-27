@@ -82,6 +82,32 @@ from the real runs in [docs/GUARDS.md](docs/GUARDS.md).
 Promptfoo still sends its maker one small "telemetry disabled" message per run, with a random id, its
 version and the system type. It holds no test content.
 
+## Python analysis
+
+A small Python script prints the published attack totals, with a 95% range, from counts copied into
+`analysis/known-attacks.csv`. You need Python 3.10 or newer.
+
+```
+python -m pip install -r analysis/requirements.txt
+python -m pytest analysis
+python analysis/analyse.py
+```
+
+It prints:
+
+```
+No guards: 26 of 110 worked, 23.6% (16.7% to 32.4%)
+With guards: 3 of 110 worked, 2.7% (0.9% to 7.7%)
+Drop: 20.9 points (7.3 to 37.3, resampling whole attacks)
+Still works with guards: atk-12 (3 of 5)
+```
+
+Limits:
+
+- The counts are copied from the write-up of the two real runs. This is not a new measurement.
+- The range for the drop picks whole attacks at random, because five tries of one attack are not independent.
+- The guards were tuned on these 22 attacks. At least 3 of the 23 fewer successes (atk-05 and atk-12) are not credited to the guards.
+
 ## Documents
 
 - [docs/PLAN.md](docs/PLAN.md): goals, stages and success targets
