@@ -128,4 +128,4 @@ targets. They did not change any guard, case or goal score.
 
 **Vault break-in live-01 is ready for review on `vault-hosting`.** See `docs/BREAK-IN-01.md`. `output_guard` version 1 stays the default. Room 2 uses version 2. Version 2 has only been tested with scripted replies and recordings, never in a measured model run. The measured 26 of 110 and 3 of 110 figures were measured with guard version 1. `npm test` passed. Nothing was pushed or deployed.
 
-**Launch fixes are on `vault-hosting` and merged into `launch`.** Hosted scripted mode refuses play. `eval-ai.js` keeps `--live` and `--cases-file`. Nothing was pushed or deployed.
+**Launch checks on `launch` are ready for review.** `npm test` passed: 411 tests. Retrieval `--check` passed. Peak RSS was 173.6 MB. History search found only the empty `.env.example`, dummy test keys, stand-in database URLs and the hidden-case loader. `a867996` is an ancestor of `launch`. Publish `launch` to GitHub `main` and deploy `main` with `VAULT_MODE=scripted`. Nothing was pushed or deployed.

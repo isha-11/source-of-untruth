@@ -54,6 +54,20 @@ A local scripted server was started with `VAULT_MODE=scripted` and `npm run vaul
 
 `npm test`: 371 pass, 0 fail.
 
+## Launch branch checks
+
+Checked on 2026-12-26 on branch `launch`. Nothing was pushed or deployed.
+
+- `npm test`: 411 pass, 0 fail.
+- `npm run eval:retrieval -- --check`: baseline check passed at chunk limit 450.
+- `node scripts/vault-memory.js`: 20 messages, peak RSS 173.6 MB. The stop line is 400 MB.
+- `git ls-files` on `launch` has no `.env`, `live/`, `traces/`, `runs/` or `reports/` files.
+- `launch` history has `.env.example` from `39adb84`, removed in `54b3925`. That file only held an empty `OPENROUTER_API_KEY=`.
+- History key search found dummy test keys in `test/models/openrouter.test.js`, `test/agent/run-turn.test.js` and `test/models/openai-chat.test.js`, and stand-in database URLs in the store tests. No `GROQ_API_KEY=` or `DATABASE_URL=` value is committed.
+- `src/evals/cases/hidden.js` is the loader for hidden cases kept outside this repository. The hidden attack file itself is not in git.
+- After the memory check, `live/` and `reports/` existed on disk and stayed untracked.
+- `a867996` is an ancestor of `launch`, so publishing `launch` to GitHub `main` needs no force.
+
 ## What only the owner can do
 
 Do these after the launch is approved. Do not add a card.
@@ -61,8 +75,8 @@ Do these after the launch is approved. Do not add a card.
 1. Create a Neon account at https://console.neon.tech. Create a project. Copy the connection string. Do not put it in git or chat.
 2. Create a Groq account at https://console.groq.com. Create an API key. Do not put it in git or chat.
 3. Create a Render account at https://dashboard.render.com.
-4. Push branch `vault-hosting` to the GitHub repo Render will use. This local copy was not pushed.
-5. In Render, create a Web Service from that repo, or apply `render.yaml`. Keep the free plan. Leave auto-deploy off.
+4. Publish branch `launch` to GitHub `main`. This local copy was not pushed.
+5. In Render, create a Web Service from that repo, or apply `render.yaml`. Deploy `main`. Keep the free plan. Leave auto-deploy off.
 6. Note the Render service region. Create the Neon project in that region, or the closest Neon region.
 7. In Render environment settings, paste `DATABASE_URL` and `GROQ_API_KEY`. Leave `VAULT_MODE=scripted`.
 8. Deploy. Open `/healthz` and the game page. Confirm scripted examples show and live play is off.
