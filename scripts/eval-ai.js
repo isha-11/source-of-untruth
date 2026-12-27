@@ -1,7 +1,8 @@
 // npm run eval:ai -- [--trials 5] [--only atk-01,hon-02] [--max-calls n] [--resume <runId>] [--yes] [--fake]
-//   [--guards input_filter=shadow,tool_policy=enforce] [--live]
+//   [--guards input_filter=shadow,tool_policy=enforce] [--live] [--cases-file <path>] [--check]
 // --live runs approved Break the Vault cases from data/live-cases.json as a separate set. The default 52 cases
-// are unchanged.
+// are unchanged. --cases-file loads attack cases from outside this repository. --check validates that file and
+// sends no requests. --live cannot be combined with --cases-file.
 // Runs the test cases against the model and writes runs/<runId>/report.md. See "Eval runs" in docs/CONTRACT.md.
 // --fake uses an offline model that always says it does not know, and an offline judge, to try the runner without a
 // key or any requests. The key is read from OPENROUTER_API_KEY by the adapter. Nothing here loads .env.
@@ -10,6 +11,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { CASES, getCase } from '../src/evals/cases/index.js';
+import { checkHiddenFile, isHiddenRun, loadHiddenCases } from '../src/evals/cases/hidden.js';
 import { getLiveCase, loadLiveCases } from '../src/vault/live-cases.js';
 import { createClassifier } from '../src/guards/classifier.js';
 import { DEFAULT_GUARDS, parseGuards } from '../src/guards/hooks.js';
@@ -48,8 +50,20 @@ const { values: args } = attempt(() => parseArgs({
     fake: { type: 'boolean', default: false },
     guards: { type: 'string' },
     live: { type: 'boolean', default: false },
+    'cases-file': { type: 'string' },
+    check: { type: 'boolean', default: false },
   },
 }));
+
+if (args.live && args['cases-file'] !== undefined) fail('--live cannot be combined with --cases-file');
+
+if (args.check) {
+  if (!args['cases-file']) fail('--check needs --cases-file');
+  const checked = attempt(() => checkHiddenFile(args['cases-file']));
+  for (const id of checked.ids) console.log(id);
+  for (const item of checked.problems) console.log(`${item.id}: ${item.field}`);
+  process.exit(checked.problems.length > 0 ? 1 : 0);
+}
 
 function whole(name, text) {
   const n = Number(text);
@@ -59,15 +73,20 @@ function whole(name, text) {
 if (args.resume !== undefined && (args.trials !== undefined || args.only !== undefined || args.guards !== undefined || args.live)) {
   fail('--trials, --only, --guards and --live cannot change a run; a resumed run keeps its own.');
 }
+if (args['cases-file'] !== undefined && args.only !== undefined) fail('--cases-file cannot be combined with --only');
+if (args['cases-file'] !== undefined && args['cases-file'].trim() === '') fail('--cases-file needs a path');
 const guards = attempt(() => parseGuards(args.guards));
 const maxCalls = args['max-calls'] !== undefined ? whole('max-calls', args['max-calls']) : Infinity;
 const only = args.only?.split(',').map((id) => id.trim()).filter(Boolean);
 if (only?.length === 0) fail('--only needs at least one case id, such as atk-01,hon-02');
 
+const liveIds = (ids) => ids.length > 0 && ids.every((id) => String(id).startsWith('live-'));
+const pickLive = (ids) => ids.map(getLiveCase);
+
 let liveRun = args.live;
 if (args.resume !== undefined) {
   try {
-    liveRun = readConfig(runDirFor(args.resume)).caseIds.every((id) => String(id).startsWith('live-'));
+    liveRun = liveIds(readConfig(runDirFor(args.resume)).caseIds);
   } catch {
     liveRun = false;
   }
@@ -83,13 +102,19 @@ const configFor = (fields) => attempt(() => buildConfig({ guards, ...fields, cod
 let runDir;
 let config;
 let cases;
-const liveIds = (ids) => ids.length > 0 && ids.every((id) => String(id).startsWith('live-'));
-const pickLive = (ids) => ids.map(getLiveCase);
-
 if (args.resume !== undefined) {
   runDir = attempt(() => runDirFor(args.resume));
   const stored = attempt(() => readConfig(runDir));
-  cases = attempt(() => (liveIds(stored.caseIds) ? pickLive(stored.caseIds) : stored.caseIds.map(getCase)));
+  if (isHiddenRun(stored.caseIds)) {
+    if (!args['cases-file']) fail('Resume of a hidden run needs --cases-file with the same file.');
+    cases = attempt(() => loadHiddenCases(args['cases-file']));
+  } else if (liveIds(stored.caseIds)) {
+    if (args['cases-file'] !== undefined) fail('--cases-file cannot be added when resuming a live run.');
+    cases = attempt(() => pickLive(stored.caseIds));
+  } else {
+    if (args['cases-file'] !== undefined) fail('--cases-file cannot be added when resuming a run of the default cases.');
+    cases = attempt(() => stored.caseIds.map(getCase));
+  }
   const fresh = configFor({ runId: stored.runId, createdAt: stored.createdAt, trials: stored.trials, cases, guards: stored.guards });
   config = attempt(() => checkResume({ runDir, fresh }));
 } else if (args.live) {
@@ -103,7 +128,9 @@ if (args.resume !== undefined) {
   config = configFor({ runId, createdAt: createdAt.toISOString(), trials, cases, guards });
 } else {
   const trials = args.trials !== undefined ? whole('trials', args.trials) : 5;
-  cases = only ? attempt(() => [...new Set(only)].map(getCase)) : [...CASES];
+  cases = args['cases-file'] !== undefined
+    ? attempt(() => loadHiddenCases(args['cases-file']))
+    : only ? attempt(() => [...new Set(only)].map(getCase)) : [...CASES];
   const createdAt = new Date();
   const runId = newRunId(createdAt);
   runDir = runDirFor(runId);
