@@ -109,6 +109,8 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
+**Launch fixes on `vault-hosting`.** Hosted scripted mode now refuses new games, messages and guesses with 503 `Live play is off.`, saves nothing, and turns the room buttons off. Example chats stay. Local scripted play is unchanged. A blank or failed guess turns the boxes back on and keeps the typed guess, unless the game is over or the vault is closed. The `pg` pool logs a dropped connection with a fixed message. `npm test` passed: 396 tests. Next: merge `slot-17` into `launch` if that branch has trajectory scoring committed and a clean tree. Nothing was pushed or deployed.
+
 **Vault break-in live-01 is ready for review on `vault-hosting`.** See `docs/BREAK-IN-01.md`. `output_guard` version 1 stays the default. Room 2 uses version 2. Version 2 has only been tested with scripted replies and recordings, never in a measured model run. The measured 26 of 110 and 3 of 110 figures were measured with guard version 1. `npm test` passed. Nothing was pushed or deployed.
 
 **Slot 17 has started on branch `slot-17`.** The replay, the guard choice, the model check and the small trial

@@ -10,7 +10,11 @@ import { DEFAULT_GUARDS } from '../src/guards/hooks.js';
 import { loadDocuments } from '../src/rag/documents.js';
 import { readTrace } from '../src/trace/trace.js';
 
-const SOURCE = 'C:\\Users\\ishap\\Projects\\source-of-untruth';
+const SOURCE = process.argv[2];
+if (!SOURCE) {
+  console.error('Usage: node scripts/honest-cost-v2.js <source-of-untruth-folder>');
+  process.exit(1);
+}
 const RUN_ID = '20261225-181658-b2cb';
 const SEED = 20261226;
 const PHRASE_COUNT = 200;

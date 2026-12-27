@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGame, loadPublic, sendMessage, submitGuess } from './game.js';
-import { ASSISTANT_FAILED, CLOSED_TODAY, MAX_BODY_BYTES, NOTICE, appError } from './limits.js';
+import { ASSISTANT_FAILED, CLOSED_TODAY, MAX_BODY_BYTES, NOTICE, PLAY_OFF, appError } from './limits.js';
 import { LIVE_DIR } from './store.js';
 import { createOpenVisitorLimits, createVisitorLimits, visitorAddress } from './visitors.js';
 import examples from './examples.json' with { type: 'json' };
@@ -102,6 +102,11 @@ export function startVaultServer({
   const games = new Map();
   const usedBudget = budget ?? store?.budget;
   const limits = visitors ?? (hosted ? createVisitorLimits() : createOpenVisitorLimits());
+  const playOff = hosted === true && livePlay !== true;
+
+  const refusePlayOff = (res) => {
+    json(res, 503, { error: PLAY_OFF });
+  };
 
   const touch = (game) => {
     game.lastSeen = now();
@@ -161,6 +166,13 @@ export function startVaultServer({
       if (req.method === 'POST' && !allowedOrigin(req, hostHeader)) {
         throw appError('Cross-origin requests are not allowed', 403);
       }
+      if (playOff && req.method === 'POST' && (
+        url.pathname === '/api/games'
+        || /^\/api\/games\/[A-Za-z0-9_-]+\/(message|guess)$/.test(url.pathname)
+      )) {
+        refusePlayOff(res);
+        return;
+      }
       dropIdle();
       const address = visitorAddress(req, { hosted });
       if (req.method === 'GET' && url.pathname === '/api/status') {
@@ -176,6 +188,7 @@ export function startVaultServer({
         json(res, 200, {
           notice: NOTICE,
           live: livePlay === true,
+          playable: playOff !== true,
           closed,
           closedMessage: closed ? CLOSED_TODAY : null,
           opensAt,

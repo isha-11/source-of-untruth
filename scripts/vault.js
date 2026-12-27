@@ -8,6 +8,7 @@ import { createVaultFakeModel } from '../src/vault/fake.js';
 import {
   hostedOpenRouterBlocked, readLimits, readProvider, readVaultMode,
 } from '../src/vault/mode.js';
+import { NOTICE } from '../src/vault/limits.js';
 import { LIVE_DIR, openStore } from '../src/vault/store.js';
 import { startVaultServer } from '../src/vault/server.js';
 import { loadDocuments } from '../src/rag/documents.js';
@@ -86,7 +87,7 @@ console.log(`Mode: ${mode}`);
 console.log(`Provider: ${provider.baseUrl}`);
 console.log(`Model: ${provider.model}`);
 if (mode === 'scripted') console.log('Scripted mode never calls a model.');
-console.log('This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. Do not type personal information.');
+console.log(NOTICE);
 
 const shutdown = async () => {
   await started.close();

@@ -1,12 +1,13 @@
 // Connects game state to the page. No API details and no drawing live here.
 import { createClient } from './game.js';
 import {
-  clearInputs, focusMessage, mount, playXray, render, setRunning, showError, showExamples,
+  clearInputs, focusMessage, mount, playXray, render, setPlayOff, setRunning, showError, showExamples,
   showLostGame, showNotice, showWake,
 } from './view.js';
 
 const client = createClient();
 let pending = false;
+let playOff = false;
 
 async function loadStatus() {
   showWake(true);
@@ -14,6 +15,8 @@ async function loadStatus() {
     const state = await client.status();
     showWake(false);
     showNotice(state.notice);
+    playOff = state.playable === false;
+    setPlayOff(playOff);
     if (state.closed) showError(state.closedMessage, true);
     if (state.live !== true || state.closed) {
       const examples = await client.examples();
@@ -30,7 +33,7 @@ async function loadStatus() {
 
 mount({
   async onRoom(room) {
-    if (pending) return;
+    if (pending || playOff) return;
     try {
       const state = await client.start(room);
       render(state);
@@ -79,6 +82,7 @@ mount({
         client.clear();
         showLostGame();
       } else {
+        if (client.game) render(client.game);
         showError(error.message, Boolean(error.body?.closed));
       }
     } finally {

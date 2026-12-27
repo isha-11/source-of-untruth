@@ -77,6 +77,11 @@ export async function createPostgresStore({
     connectionTimeoutMillis: 5_000,
     allowExitOnIdle: true,
   });
+  if (typeof db.on === 'function') {
+    db.on('error', () => {
+      console.error('The vault database connection dropped.');
+    });
+  }
 
   const query = async (sql, params) => {
     try {

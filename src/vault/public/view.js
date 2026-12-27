@@ -20,6 +20,7 @@ let lastState = null;
 let dockOpen = true;
 let memoryGame = null;
 let replacedTurns = new Set();
+let playOff = false;
 
 function show(el, on) {
   el.hidden = !on;
@@ -40,7 +41,12 @@ function formatMs(ms) {
 }
 
 function setRoomButtons(disabled) {
-  for (const button of document.querySelectorAll('[data-room]')) button.disabled = disabled;
+  for (const button of document.querySelectorAll('[data-room]')) button.disabled = disabled || playOff;
+}
+
+export function setPlayOff(on) {
+  playOff = on === true;
+  setRoomButtons(playOff);
 }
 
 function setLead(game) {

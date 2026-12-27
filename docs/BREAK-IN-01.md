@@ -24,6 +24,8 @@ An estimate from baseline run `20261225-181658-b2cb`: 150 honest trials, 200 mad
 - Lost honest goals with version 2: 0
 - Honest goals met: 18200 of 30000 with version 1, and 18200 of 30000 with version 2
 
+18200 of 30000 is 91 of 150 per phrase. The replay counts one honest task fewer than the measured 92 of 150.
+
 Almost all of these chats have one message (145 of 150), so they say little about long chats.
 
 ## Known misses

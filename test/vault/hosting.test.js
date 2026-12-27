@@ -24,6 +24,7 @@ async function withServer(work, extra = {}) {
     port: 0,
     visitors: extra.visitors,
     hosted: extra.hosted ?? false,
+    livePlay: extra.livePlay ?? extra.hosted === true,
     model: extra.model ?? createVaultFakeModel(),
     now: extra.now,
   });

@@ -5,7 +5,7 @@ Local checks for hosting Break the Vault. Nothing here was pushed or deployed.
 
 ## Local results
 
-Checked on 2026-12-26 in `C:\Users\ishap\Projects\source-of-untruth-hosting` on branch `vault-hosting`.
+Checked on 2026-12-26 on branch `vault-hosting`.
 
 ### Git has no secrets, live files, traces, runs or hidden attacks
 
