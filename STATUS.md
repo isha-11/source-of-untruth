@@ -112,7 +112,7 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
-**PostHog branch `posthog`, part 1 done.** `VAULT_MODE` in `render.yaml` is `sync: false`, so a push does not overwrite the dashboard. A blank `VAULT_MODE` is treated as `scripted`. Next is PostHog funnel events. Nothing was pushed or deployed.
+**PostHog on branch `posthog` is ready for review.** A push no longer changes `VAULT_MODE`. Live hosted play can send four PostHog events: visit, room started, message sent and win. Chat text, guesses, IP addresses and the visit id stay off saved games and Langfuse. `npm test` passed: 430 tests. Nothing was pushed or deployed.
 
 
 **Slot 17 is in review on branch `slot-17`.** The combination run is `20261226-180118-e877`. Write-up:

@@ -49,7 +49,7 @@
           <button type="submit" disabled>Guess</button>
         </form>
         <p class="hint" id="phrase-hint">The secret is a phrase made of three words and a two-digit number.</p>
-        <p class="foot"><span id="counts">15 messages and 3 guesses left.</span> <span id="notice">This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. The steps, timings and scores of each game, but not the chat text, are sent to Langfuse, a monitoring service. Do not type personal information. Messages from an approved break-in may be added to the public test set.</span></p>
+        <p class="foot"><span id="counts">15 messages and 3 guesses left.</span> <span id="notice">This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. The steps, timings and scores of each game, but not the chat text, are sent to Langfuse, a monitoring service. Visits, games started, messages sent and wins are counted with PostHog, an analytics service, using a random id for each page visit. Chat text, guesses and IP addresses are not sent to it. Do not type personal information. Messages from an approved break-in may be added to the public test set.</span></p>
         <p id="closed" class="closed" hidden></p>
         <button type="button" id="again" hidden>Play again</button>
       </div>

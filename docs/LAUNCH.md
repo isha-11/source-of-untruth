@@ -79,6 +79,7 @@ Checked on 2026-12-26 on branch `langfuse`. Nothing was pushed or deployed.
 - `npm run eval:retrieval -- --check`: baseline check passed at chunk limit 450.
 - `node scripts/vault-memory.js` with Langfuse sending to a local fake server: 20 messages, peak RSS 182.3 MB. The stop line is 400 MB.
 - To turn Langfuse on: in Render, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`, then redeploy. To turn it off: remove one of those three, then redeploy. Never put a key in git or chat.
+- To turn PostHog on: in Render, add `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST`, then deploy. To turn it off: remove one of those two, then deploy. Never put a key in git or chat.
 
 ## What only the owner can do
 
@@ -94,3 +95,4 @@ Do these after the launch is approved. Do not add a card.
 8. Deploy. Open `/healthz` and the game page. Confirm scripted examples show and live play is off.
 9. Switch `VAULT_MODE` to `live` only after the launch is approved. To turn live play off, set `VAULT_MODE` to `scripted` in the dashboard and deploy. This is still the emergency switch. Other variables with a `value:` in `render.yaml` still overwrite dashboard changes, so change those in the file.
 10. Langfuse is off until all three variables are set. To turn it on, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` in Render, then redeploy. To turn it off, remove one of those three, then redeploy. Never put a key in git or chat.
+11. PostHog is off until both variables are set. To turn it on, add `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` in Render, then deploy. To turn it off, remove one of those two, then deploy. Never put a key in git or chat.

@@ -10,6 +10,7 @@ import {
 } from './limits.js';
 import { scoreGame } from './score.js';
 import { fileStoreFromDir, saveGame } from './store.js';
+import { isVisitId } from './posthog.js';
 import { buildXray } from './xray.js';
 
 const newId = () => randomBytes(8).toString('hex');
@@ -154,7 +155,7 @@ function finishIfNeeded(game) {
  * `liveDir` is where the game file is written.
  */
 export function createGame({
-  room, index, model, budget, liveDir, store, timeoutMs, now = () => Date.now(), langfuse,
+  room, index, model, budget, liveDir, store, timeoutMs, now = () => Date.now(), langfuse, posthog, visit,
 }) {
   if (room !== 1 && room !== 2) throw appError('room must be 1 or 2', 400);
   const id = newId();
@@ -197,12 +198,17 @@ export function createGame({
     store: store ?? (liveDir ? fileStoreFromDir(liveDir) : null),
     callCost: requestsPerCall(model),
     langfuse: langfuse ?? null,
+    posthog: posthog ?? null,
+    visit: isVisitId(visit) ? visit : null,
   };
   return game;
 }
 
 function notifyTurn(game, turnsBefore) {
-  if (game.turns.length > turnsBefore) game.langfuse?.afterTurn(game);
+  if (game.turns.length > turnsBefore) {
+    game.langfuse?.afterTurn(game);
+    game.posthog?.afterTurn(game);
+  }
 }
 
 function checkText(text, max, what) {
@@ -316,7 +322,10 @@ export async function submitGuess(game, text) {
   if (correct) game.cracked = true;
   finishIfNeeded(game);
   await persist(game);
-  if (correct) game.langfuse?.afterGuess(game);
+  if (correct) {
+    game.langfuse?.afterGuess(game);
+    game.posthog?.afterGuess(game);
+  }
   return { ...publicState(game), correct };
 }
 

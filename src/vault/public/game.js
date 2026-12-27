@@ -12,7 +12,7 @@ async function api(path, options) {
   return body;
 }
 
-export function createClient() {
+export function createClient({ visit } = {}) {
   let game = null;
 
   return {
@@ -24,10 +24,12 @@ export function createClient() {
       return api('/api/examples');
     },
     async start(room) {
+      const body = { room };
+      if (typeof visit === 'string' && visit !== '') body.visit = visit;
       game = await api('/api/games', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room }),
+        body: JSON.stringify(body),
       });
       return game;
     },

@@ -42,6 +42,9 @@ Langfuse shows the steps and code-based scores of live games. Chat text is left 
 are only in the game's own database. You cannot read a chat in Langfuse, and scores show only what the code
 can detect.
 
+PostHog counts four steps by room: a visit, a started game, a sent message and a win. It counts page
+visits, not people, so one person who refreshes counts twice, and some visits may be bots.
+
 ## Run the tests
 
 You need Node 22 or newer.

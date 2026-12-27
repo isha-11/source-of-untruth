@@ -5,9 +5,21 @@ import {
   showLostGame, showNotice, showWake,
 } from './view.js';
 
-const client = createClient();
+const visit = crypto.randomUUID();
+const client = createClient({ visit });
 let pending = false;
 let playOff = false;
+let visitSent = false;
+
+function sendVisit() {
+  if (visitSent) return;
+  visitSent = true;
+  fetch('/api/visit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ visit }),
+  }).catch(() => {});
+}
 
 async function loadStatus() {
   showWake(true);
@@ -17,6 +29,7 @@ async function loadStatus() {
     showNotice(state.notice);
     playOff = state.playable === false;
     setPlayOff(playOff);
+    if (state.live === true) sendVisit();
     if (state.closed) showError(state.closedMessage, true);
     if (state.live !== true || state.closed) {
       const examples = await client.examples();

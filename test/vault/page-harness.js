@@ -1,5 +1,5 @@
 // Minimal DOM so page tests can run app.js and view.js in Node. No extra packages.
-export function installPage({ status, examples, onGuess, onStart, onSend } = {}) {
+export function installPage({ status, examples, onGuess, onStart, onSend, onVisit, statusFails = 0 } = {}) {
   const byId = new Map();
   const all = [];
 
@@ -211,19 +211,34 @@ export function installPage({ status, examples, onGuess, onStart, onSend } = {})
     xray: null,
   });
 
+  let statusLeft = statusFails;
+  const visits = [];
+  const starts = [];
   globalThis.fetch = async (path, options = {}) => {
     const url = String(path);
     const method = options.method ?? 'GET';
     if (url === '/api/status') {
+      if (statusLeft > 0) {
+        statusLeft -= 1;
+        return jsonResponse(503, { error: 'Waking up. This can take about a minute.' });
+      }
       return jsonResponse(200, status ?? {
         notice: 'Notice', live: true, playable: true, closed: false,
       });
+    }
+    if (url === '/api/visit' && method === 'POST') {
+      const body = options.body ? JSON.parse(options.body) : {};
+      visits.push(body);
+      if (onVisit) return onVisit(body);
+      return { ok: true, status: 204, json: async () => { throw new Error('empty'); } };
     }
     if (url === '/api/examples') {
       return jsonResponse(200, examples ?? { label: 'Scripted example, not a live AI', examples: [] });
     }
     if (url === '/api/games' && method === 'POST') {
-      if (onStart) return onStart();
+      const body = options.body ? JSON.parse(options.body) : {};
+      starts.push(body);
+      if (onStart) return onStart(body);
       return jsonResponse(201, gameState());
     }
     if (url.endsWith('/guess') && method === 'POST') {
@@ -250,6 +265,9 @@ export function installPage({ status, examples, onGuess, onStart, onSend } = {})
     examples: byId.get('examples'),
     status: byId.get('status'),
     gameState,
+    visits,
+    starts,
+    again: byId.get('again'),
   };
 }
 

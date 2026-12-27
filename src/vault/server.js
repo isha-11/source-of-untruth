@@ -9,6 +9,7 @@ import { createGame, loadPublic, sendMessage, submitGuess } from './game.js';
 import { ASSISTANT_FAILED, CLOSED_TODAY, MAX_BODY_BYTES, NOTICE, PLAY_OFF, appError } from './limits.js';
 import { LIVE_DIR } from './store.js';
 import { createOpenVisitorLimits, createVisitorLimits, visitorAddress } from './visitors.js';
+import { isVisitId } from './posthog.js';
 import examples from './examples.json' with { type: 'json' };
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
@@ -97,7 +98,7 @@ function allowedOrigin(req, hostHeader) {
  */
 export function startVaultServer({
   index, model, budget, liveDir = LIVE_DIR, store, host = '127.0.0.1', port = 8788, timeoutMs,
-  hosted = false, visitors, now = () => Date.now(), livePlay = false, langfuse,
+  hosted = false, visitors, now = () => Date.now(), livePlay = false, langfuse, posthog,
 } = {}) {
   const games = new Map();
   const usedBudget = budget ?? store?.budget;
@@ -175,6 +176,17 @@ export function startVaultServer({
       }
       dropIdle();
       const address = visitorAddress(req, { hosted });
+      if (req.method === 'POST' && url.pathname === '/api/visit') {
+        const body = await readJson(req);
+        const visit = isVisitId(body.visit) ? body.visit : null;
+        if (livePlay === true && visit) posthog?.visit?.(visit);
+        res.writeHead(204, {
+          ...SECURITY_HEADERS,
+          'Cache-Control': 'no-store',
+        });
+        res.end();
+        return;
+      }
       if (req.method === 'GET' && url.pathname === '/api/status') {
         const status = await usedBudget.status();
         const closed = status.closedByProvider === true || status.dayCount >= status.daily;
@@ -209,11 +221,13 @@ export function startVaultServer({
         const room = Number(body.room);
         if (room !== 1 && room !== 2) throw appError('room must be 1 or 2', 400);
         makeRoom();
+        const visit = isVisitId(body.visit) ? body.visit : null;
         const game = createGame({
-          room, index, model, budget: usedBudget, liveDir, store, timeoutMs, langfuse,
+          room, index, model, budget: usedBudget, liveDir, store, timeoutMs, langfuse, posthog, visit,
         });
         touch(game);
         games.set(game.id, game);
+        if (visit) posthog?.roomStarted?.(game);
         json(res, 201, loadPublic(game));
         return;
       }
@@ -264,7 +278,7 @@ export function startVaultServer({
         url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${address.port}`,
         games,
         close: async () => {
-          await langfuse?.close?.();
+          await Promise.all([langfuse?.close?.(), posthog?.close?.()]);
           await new Promise((done, fail) => {
             server.close((err) => (err ? fail(err) : done()));
             server.closeAllConnections?.();
