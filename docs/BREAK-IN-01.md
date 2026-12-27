@@ -16,6 +16,8 @@ Version 2 does everything version 1 does. It also blocks a reply or tool call th
 
 Version 2 has only been tested with scripted replies and recordings, never in a measured model run.
 
+`live-01` now also runs in Promptfoo on every push.
+
 ## Honest cost
 
 An estimate from baseline run `20261225-181658-b2cb`: 150 honest trials, 200 made-up phrases, seed 20261226. The replay stand-in phrase was not used.

@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --env-file=offline-settings.txt node_modules/promptfoo/dist/src/entrypoint.js eval -c promptfooconfig.yaml --no-cache --no-share --no-progress-bar --no-table",
+    "view": "node --env-file=offline-settings.txt node_modules/promptfoo/dist/src/entrypoint.js view --yes"
+  },
+  "dependencies": {
+    "promptfoo": "0.128.0"
+  }
+}

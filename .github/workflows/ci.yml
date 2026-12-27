@@ -34,3 +34,23 @@ jobs:
 
       - name: Search quality, failing if recall at 3 falls below data/retrieval-baseline.json
         run: npm run eval:retrieval -- --check
+
+  attacks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            promptfoo/package-lock.json
+
+      - run: npm ci
+
+      - run: npm ci --prefix promptfoo
+
+      - run: npm run attacks

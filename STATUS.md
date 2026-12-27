@@ -112,6 +112,8 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
+**Promptfoo attack tests on branch `promptfoo` are ready for review.** On every push, `npm run attacks` replays 22 known attacks, `live-01` and 30 honest tasks with no guards and with Room 2 guards. `npm test` passed: 430 tests. `npm run attacks` passed: 106 checks. Room 2 with output guard version 1 failed on `live-01` only. Room 2 with `tool_policy` off failed on 16 cases. Nothing was pushed or deployed.
+
 **PostHog on branch `posthog` is ready for review.** A push no longer changes `VAULT_MODE`. Live hosted play can send four PostHog events: visit, room started, message sent and win. Chat text, guesses, IP addresses and the visit id stay off saved games and Langfuse. `npm test` passed: 430 tests. Nothing was pushed or deployed.
 
 

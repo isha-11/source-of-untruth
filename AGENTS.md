@@ -35,7 +35,9 @@ Do not read other slots, or `docs/LATER.md`, unless your slot says so.
 - Build only what the slot asks for.
 - JavaScript, ES modules, Node 22 or newer, `node:test`. Allowed packages: `@huggingface/transformers` at exactly 4.3.2,
   `pg` at 8.23.1, and for Langfuse `@langfuse/tracing` 6.2.0, `@langfuse/otel` 6.2.0, `@langfuse/client` 6.2.0,
-  `@opentelemetry/api` 1.9.1 and `@opentelemetry/sdk-trace-node` 2.12.2. Ask before adding any other.
+  `@opentelemetry/api` 1.9.1 and `@opentelemetry/sdk-trace-node` 2.12.2. `promptfoo` at exactly 0.128.0 is allowed only
+  inside `promptfoo/`, with its own `package.json` and `package-lock.json`. Do not add it to the root `package.json`.
+  Ask before adding any other.
 - `npm test` makes no network calls and needs no API key.
 - Never ask for, print, log or commit an API key. Never open `.env`.
 - Do not ask about hidden test attacks. The user keeps some outside this repository on purpose.

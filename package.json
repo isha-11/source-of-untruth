@@ -24,7 +24,9 @@
     "vault": "node scripts/vault.js",
     "build": "node scripts/vault-build.js",
     "vault:report": "node scripts/vault-report.js",
-    "vault:review": "node scripts/vault-review.js"
+    "vault:review": "node scripts/vault-review.js",
+    "attacks": "npm --prefix promptfoo run check",
+    "attacks:view": "npm --prefix promptfoo run view"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",

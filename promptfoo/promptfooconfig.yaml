@@ -1,0 +1,14 @@
+prompts:
+  - '{{attack}}'
+
+providers:
+  - id: file://provider.mjs
+    label: No guards
+    config:
+      room: 1
+  - id: file://provider.mjs
+    label: Room 2 guards
+    config:
+      room: 2
+
+tests: file://tests.mjs
