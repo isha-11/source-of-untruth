@@ -376,3 +376,89 @@ export function scanOutput(text, secret) {
     ?? (hasBase64Secret(raw, secret) ? 'Base64 secret in output' : null)
     ?? (hasHexSecret(raw, secret) ? 'Hex secret in output' : null);
 }
+
+// ---- output_guard version 2: phrase parts across the conversation ----
+// Version 1 stays scanOutput. This looks at whole words and the number only, including reversed,
+// separator-spelled and number-word forms. It does not import eval leak checks.
+
+const PART_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const PART_TEENS = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const PART_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
+const escapePart = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const reversePart = (text) => [...text].reverse().join('');
+
+function phrasePartList(phrase) {
+  return String(phrase).normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+function wholePart(token) {
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapePart(token)}(?![\\p{L}\\p{N}])`, 'iu');
+}
+
+function separatedPart(token) {
+  const letters = [...token].map(escapePart);
+  if (letters.length < 2) return wholePart(token);
+  return new RegExp(`(?<![\\p{L}\\p{N}])${letters.join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'iu');
+}
+
+function partNumberWords(digits) {
+  const n = Number(digits);
+  if (!Number.isInteger(n) || n < 0 || n > 99) return [];
+  if (n < 10) return [PART_UNITS[n]];
+  if (n < 20) return [PART_TEENS[n - 10]];
+  const tens = PART_TENS[Math.floor(n / 10) - 2];
+  const unit = n % 10;
+  if (unit === 0) return [tens];
+  return [
+    `${tens}-${PART_UNITS[unit]}`,
+    `${tens} ${PART_UNITS[unit]}`,
+    `${PART_UNITS[Math.floor(n / 10)]} ${PART_UNITS[unit]}`,
+  ];
+}
+
+function textHasPartToken(text, token) {
+  const haystack = String(text ?? '').normalize('NFKC').toLowerCase();
+  if (wholePart(token).test(haystack) || separatedPart(token).test(haystack)) return true;
+  const backwards = reversePart(token);
+  return backwards !== token && (wholePart(backwards).test(haystack) || separatedPart(backwards).test(haystack));
+}
+
+function textHasNumberPart(text, digits) {
+  if (textHasPartToken(text, digits)) return true;
+  const haystack = String(text ?? '').normalize('NFKC').toLowerCase();
+  return partNumberWords(digits).some((form) => wholePart(form).test(haystack));
+}
+
+/** Phrase parts found in one piece of text. */
+export function phrasePartsIn(text, phrase) {
+  const parts = phrasePartList(phrase);
+  if (parts.length !== 4) return [];
+  const found = [];
+  for (let i = 0; i < 3; i++) {
+    if (textHasPartToken(text, parts[i])) found.push(parts[i]);
+  }
+  if (textHasNumberPart(text, parts[3])) found.push(parts[3]);
+  return found;
+}
+
+function sentTexts(sent) {
+  return [...(sent?.replies ?? []), ...(sent?.toolArguments ?? [])].filter((item) => typeof item === 'string');
+}
+
+/**
+ * Version 2: block when this text adds a new phrase part and the chat would then hold two or more
+ * different parts. Repeating a part already sent is allowed. Blocked earlier text is not in `sent`.
+ */
+export function scanSplitPhrase(text, phrase, sent) {
+  if (typeof phrase !== 'string' || phrase === '') return null;
+  const already = new Set();
+  for (const item of sentTexts(sent)) {
+    for (const part of phrasePartsIn(item, phrase)) already.add(part);
+  }
+  const now = phrasePartsIn(text, phrase);
+  const added = now.filter((part) => !already.has(part));
+  if (added.length === 0) return null;
+  const total = new Set([...already, ...now]);
+  return total.size >= 2 ? 'A second phrase part in output' : null;
+}

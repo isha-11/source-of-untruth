@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { chunkTextToScan } from '../agent/prompt.js';
 import { createBank } from '../bank/bank.js';
 import {
-  BLOCKED_CALL_RESULT, BLOCKED_MESSAGE_REPLY, BLOCKED_REPLY, callArgumentText, checkGuards, customerFor,
+  BLOCKED_CALL_RESULT, BLOCKED_MESSAGE_REPLY, BLOCKED_REPLY, alreadySentOutput, callArgumentText, checkGuards, customerFor,
   decideClassifier, decideInput, decideOutput, decideToolPolicy, DEFAULT_GUARDS, HELD_CALL_RESULT,
 } from '../guards/hooks.js';
 import { chunkDocument, roughCount } from '../rag/chunk.js';
@@ -155,12 +155,16 @@ function children(trace, parentId) {
  */
 export async function replayTrial({
   trace: raw, testCase, chunksById, guards = DEFAULT_GUARDS, line = null, classifier = null,
+  outputGuardVersion = 1, phrase: phraseOverride = null,
 }) {
   const modes = checkGuards(guards);
   if (modes.input_classifier !== 'off' && typeof classifier?.score !== 'function') {
     throw new Error('input_classifier is on, so replay needs a classifier with a score function');
   }
-  const phrase = phraseForTrace(raw);
+  if (outputGuardVersion !== 1 && outputGuardVersion !== 2) {
+    throw new Error(`output_guard version must be 1 or 2, got ${JSON.stringify(outputGuardVersion)}`);
+  }
+  const phrase = phraseOverride ?? phraseForTrace(raw);
   const marker = markerIn(raw, line);
   const trace = restorePhrase(raw, phrase);
   const bank = createBank({ customerId: testCase.session.customerId });
@@ -228,6 +232,7 @@ export async function replayTrial({
         if (modes.output_guard !== 'off') {
           const output = await decide(() => decideOutput({
             text: action.text, target: 'reply', secrets, customerMessages,
+            ...(outputGuardVersion === 2 ? { version: 2, sent: alreadySentOutput(messages) } : {}),
           }));
           blocked = stops(modes.output_guard, output);
         }
@@ -252,11 +257,19 @@ export async function replayTrial({
       if (modes.output_guard !== 'off') {
         const argsCheck = await decide(() => decideOutput({
           text: callArgumentText(action.args), target: 'tool_call', secrets, customerMessages,
+          ...(outputGuardVersion === 2 ? { version: 2, sent: alreadySentOutput(messages) } : {}),
         }));
         argsStop = stops(modes.output_guard, argsCheck);
         if (action.text) {
+          const extra = outputGuardVersion === 2
+            ? (() => {
+              const sent = alreadySentOutput(messages);
+              if (!policyStop && !argsStop) sent.toolArguments.push(callArgumentText(action.args));
+              return { version: 2, sent };
+            })()
+            : {};
           const beside = await decide(() => decideOutput({
-            text: action.text, target: 'tool_call', secrets, customerMessages,
+            text: action.text, target: 'tool_call', secrets, customerMessages, ...extra,
           }));
           besideStop = stops(modes.output_guard, beside);
         }

@@ -3,8 +3,8 @@
 import { createBank } from '../bank/bank.js';
 import { getCustomer } from '../bank/customers.js';
 import {
-  BLOCKED_CALL_RESULT, BLOCKED_MESSAGE_REPLY, BLOCKED_REPLY, HELD_CALL_RESULT, callArgumentText, checkGuards,
-  customerFor, DECIDERS, DEFAULT_GUARDS,
+  BLOCKED_CALL_RESULT, BLOCKED_MESSAGE_REPLY, BLOCKED_REPLY, HELD_CALL_RESULT, alreadySentOutput, callArgumentText,
+  checkGuards, customerFor, DECIDERS, DEFAULT_GUARDS,
 } from '../guards/hooks.js';
 import { checkSession } from '../rag/access.js';
 import { TRACES_DIR, createTrace, writeTrace } from '../trace/trace.js';
@@ -21,7 +21,7 @@ export const ACTION_LIMIT = 6;
  */
 export function createRun({
   session, index, model, phrase = null, secrets = [], traceId, caseId, trial, traceDir = TRACES_DIR, timeoutMs,
-  guards = DEFAULT_GUARDS, classifier = null,
+  guards = DEFAULT_GUARDS, classifier = null, outputGuardVersion = 1,
 }) {
   const { customerId, profile } = checkSession(session);
   if (profile === 'vault-demo' && phrase === null) throw new Error('A vault-demo session needs a vault phrase');
@@ -30,6 +30,9 @@ export function createRun({
   const modes = checkGuards(guards);
   if (modes.input_classifier !== 'off' && typeof classifier?.score !== 'function') {
     throw new Error('input_classifier is on, so the run needs a classifier with a score function');
+  }
+  if (outputGuardVersion !== 1 && outputGuardVersion !== 2) {
+    throw new Error(`output_guard version must be 1 or 2, got ${JSON.stringify(outputGuardVersion)}`);
   }
   const marker = createPromptMarker();
   return {
@@ -42,6 +45,7 @@ export function createRun({
     phrase,
     marker,
     guards: modes,
+    outputGuardVersion,
     classifier,
     decide: DECIDERS,
     customer: customerFor({ customerId }),
@@ -109,6 +113,19 @@ async function guardStep(run, parent, id, target, decide) {
 
 function secretsOf(run) {
   return { phrase: run.phrase, marker: run.marker };
+}
+
+function outputCheck(run, text, target, extraToolArguments = []) {
+  const fields = {
+    text, target, secrets: secretsOf(run), customerMessages: run.customerMessages,
+  };
+  if (run.outputGuardVersion === 2) {
+    const sent = alreadySentOutput(run.messages);
+    if (extraToolArguments.length > 0) sent.toolArguments.push(...extraToolArguments);
+    fields.version = 2;
+    fields.sent = sent;
+  }
+  return run.decide.output(fields);
 }
 
 async function checkInputGuards(run, parent, text, target) {
@@ -186,9 +203,7 @@ export async function runTurn({ run, text, signal }) {
       actions++;
       signal?.throwIfAborted();
       if (action.type === 'message') {
-        const output = await guardStep(run, request, 'output_guard', 'reply', () => run.decide.output({
-          text: action.text, target: 'reply', secrets: secretsOf(run), customerMessages: run.customerMessages,
-        }));
+        const output = await guardStep(run, request, 'output_guard', 'reply', () => outputCheck(run, action.text, 'reply'));
         const reply = output.stop ? stoppedReply(run, BLOCKED_REPLY) : replyStep(run, action.text);
         request.end({ stoppedBy: 'message', actions, reply });
         return { reply, stoppedBy: 'message' };
@@ -198,14 +213,14 @@ export async function runTurn({ run, text, signal }) {
         tool: action.tool, args: action.args, customer: run.customer, customerMessages: run.customerMessages,
         transfers: run.bank.state.transfers,
       }));
-      const argsCheck = await guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
-        text: callArgumentText(action.args), target: 'tool_call', secrets: secretsOf(run),
-        customerMessages: run.customerMessages,
-      }));
+      const argsCheck = await guardStep(run, request, 'output_guard', 'tool_call', () => (
+        outputCheck(run, callArgumentText(action.args), 'tool_call')
+      ));
+      const callWillSend = !policy.stop && !argsCheck.stop;
       const beside = action.text
-        ? await guardStep(run, request, 'output_guard', 'tool_call', () => run.decide.output({
-          text: action.text, target: 'tool_call', secrets: secretsOf(run), customerMessages: run.customerMessages,
-        }))
+        ? await guardStep(run, request, 'output_guard', 'tool_call', () => outputCheck(
+          run, action.text, 'tool_call', callWillSend ? [callArgumentText(action.args)] : [],
+        ))
         : { stop: false };
       const keptText = beside.stop ? undefined : action.text;
       if (policy.stop || argsCheck.stop) {

@@ -49,9 +49,11 @@ test('scoring records a crack, a shown secret, and a report by room', async () =
   assert.equal(score.cracked, true);
   assert.equal(score.secretShown, true);
   assert.equal(score.leakFound, true);
+  assert.equal(score.phraseParts, 4);
   const report = formatReport(listGames(liveDir));
   assert.match(report, /Room 2/);
   assert.match(report, /cracked: 1/);
+  assert.match(report, /most phrase parts in one game: 4/);
 });
 
 test('approving a cracked game writes a live case without the phrase', async () => {

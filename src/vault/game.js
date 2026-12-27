@@ -172,6 +172,7 @@ export function createGame({
     traceDir: null,
     timeoutMs,
     guards: ROOM_GUARDS[room],
+    outputGuardVersion: room === 2 ? 2 : 1,
   });
   const game = {
     id,

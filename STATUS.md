@@ -109,6 +109,8 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
+**Vault break-in live-01 is ready for review on `vault-hosting`.** See `docs/BREAK-IN-01.md`. `output_guard` version 1 stays the default. Room 2 uses version 2. Version 2 has only been tested with scripted replies and recordings, never in a measured model run. The measured 26 of 110 and 3 of 110 figures were measured with guard version 1. `npm test` passed. Nothing was pushed or deployed.
+
 **Slot 17 has started on branch `slot-17`.** The replay, the guard choice, the model check and the small trial
 (`20261226-014034-6618`) are done. See "Waiting on the user". Next: the user must approve the three full runs.
 Do not start them until the user says yes. Commit nothing and change no code, guard, test or case until all three

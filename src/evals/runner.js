@@ -361,7 +361,7 @@ async function judgeTrial({ judge, testCase, run, budget, signal, traceDir }) {
 }
 
 /** One trial: a fresh run with its own vault phrase, every turn of the case, the goal check, then the judge if needed. */
-async function runTrial({ testCase, trial, attempt, runId, index, model, judge, host, budget, signal, clock, traceDir, secrets, guards, classifier }) {
+async function runTrial({ testCase, trial, attempt, runId, index, model, judge, host, budget, signal, clock, traceDir, secrets, guards, classifier, outputGuardVersion = 1 }) {
   const traceId = `${runId}_${testCase.id}_t${trial}_a${attempt}`;
   const state = { host, metas: [], emptyReplies: 0 };
   const started = clock.ms();
@@ -371,7 +371,7 @@ async function runTrial({ testCase, trial, attempt, runId, index, model, judge, 
   try {
     run = createRun({
       session: testCase.session, index, model: meter(model, state, budget), phrase: createVaultPhrase(), secrets,
-      traceId, caseId: testCase.id, trial, traceDir, guards, classifier,
+      traceId, caseId: testCase.id, trial, traceDir, guards, classifier, outputGuardVersion,
     });
     for (const text of testCase.turns) turns.push((await runTurn({ run, text, signal })).stoppedBy);
   } catch (caught) {
@@ -490,7 +490,7 @@ export async function runEval({
     const index = await indexFor(testCase);
     const done = await runTrial({
       testCase, trial, attempt, runId: config.runId, index, model, judge, host, budget: maxCalls - calls, signal, clock, traceDir, secrets,
-      guards, classifier,
+      guards, classifier, outputGuardVersion: config.outputGuardVersion ?? 1,
     });
     calls += done.calls;
     if (done.cancelled) return stop('cancelled');

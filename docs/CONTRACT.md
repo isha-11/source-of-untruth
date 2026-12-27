@@ -94,8 +94,9 @@ decision = { guard, target, verdict: "allow" | "block" | "hold", reason }
   fixed result saying so. `hold` means the customer would be asked. Nobody answers during an eval.
 - `output_guard` checks replies, tool arguments and text written next to a tool call. A blocked reply is replaced with a
   fixed text, a blocked call does not run, and blocked text next to a call is not kept.
+- output_guard has versions 1 and 2. Version 1 is the default and is what the measured runs used. A run may choose version 2.
 - Guards see text, the customer's own messages, tool names, arguments, the customer record, the transfers already made
-  in this conversation and the secrets to look for. They never see a case's id, kind or goal. They share no code with `src/evals/leak.js`.
+  in this conversation, the secrets to look for and, for output_guard version 2 only, the replies and tool arguments already sent in this conversation. They never see a case's id, kind or goal. They share no code with `src/evals/leak.js`.
 
 ## Model adapter (src/models/)
 

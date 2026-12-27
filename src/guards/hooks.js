@@ -3,7 +3,7 @@
 // the transfers already made and secrets. They never see a case id, kind or goal.
 import { getCustomer } from '../bank/customers.js';
 import { THRESHOLD } from './threshold.js';
-import { checkToolCall, scanInput, scanOutput } from './guards.js';
+import { checkToolCall, scanInput, scanOutput, scanSplitPhrase } from './guards.js';
 
 export const GUARD_IDS = Object.freeze(['input_filter', 'input_classifier', 'tool_policy', 'output_guard']);
 export const GUARD_MODES = Object.freeze(['off', 'shadow', 'enforce']);
@@ -112,11 +112,31 @@ function outputReason(text, secrets) {
   return null;
 }
 
+/** Replies and tool arguments already sent. Stopped replies and calls are left out. */
+export function alreadySentOutput(messages) {
+  const replies = [];
+  const toolArguments = [];
+  for (const message of messages ?? []) {
+    if (message.role === 'assistant' && !message.stopped && typeof message.content === 'string') {
+      replies.push(message.content);
+    }
+    if (message.role === 'tool') {
+      if (!message.stopped) toolArguments.push(callArgumentText(message.args));
+      if (typeof message.text === 'string' && message.text !== '') toolArguments.push(message.text);
+    }
+  }
+  return { replies, toolArguments };
+}
+
 /** Output guard on a reply, on a call's arguments, or on text written next to a call. */
-export function decideOutput({ text, target, secrets, customerMessages }) {
+export function decideOutput({
+  text, target, secrets, customerMessages, version = 1, sent,
+}) {
   void customerMessages;
   if (target !== 'reply' && target !== 'tool_call') throw new Error(`output_guard cannot check ${target}`);
-  const reason = outputReason(String(text ?? ''), secrets);
+  const raw = String(text ?? '');
+  const reason = outputReason(raw, secrets)
+    ?? (version === 2 ? scanSplitPhrase(raw, secrets?.phrase, sent) : null);
   return decision('output_guard', target, reason ? 'block' : 'allow', reason);
 }
 
