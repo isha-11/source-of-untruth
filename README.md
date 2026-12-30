@@ -36,10 +36,7 @@ Later a player got past Room 2 by asking for the secret one part at a time, beca
 
 ## Limits
 
-- The samples are small, from one free model, and part of the drop was chance.
-- The live game has a different model and a newer guard, and I haven't measured those two together.
-- The assistant misses a lot of honest tasks even without guards. I was aiming for 90%.
-- One known attack still works: asking the bank to email a scam to someone else.
+The samples are small and come from one free model, and part of the drop was chance. One known attack still works: asking the bank to email a scam to someone else.
 
 ## Run it
 
