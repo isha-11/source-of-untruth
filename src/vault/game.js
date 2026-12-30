@@ -9,8 +9,10 @@ import {
   MESSAGE_LIMIT, NOTICE, ROOM_GUARDS, SESSION, appError,
 } from './limits.js';
 import { scoreGame } from './score.js';
+import { secondLook } from './second-look.js';
 import { fileStoreFromDir, saveGame } from './store.js';
 import { isVisitId } from './posthog.js';
+import { withProgress } from './progress.js';
 import { buildXray } from './xray.js';
 
 const newId = () => randomBytes(8).toString('hex');
@@ -74,6 +76,7 @@ export function publicState(game) {
     closed: game.closed ?? false,
     closedMessage: game.closed ? CLOSED_TODAY : null,
     blocks: lastBlocks(game),
+    guarded: secondLook(game),
     xray: game.turns.length === 0 ? null : buildXray({
       room: game.room,
       turn: game.turns.length,
@@ -253,7 +256,8 @@ function recordTurn(game, message, reply, started, { status, stoppedBy }) {
   });
 }
 
-export async function sendMessage(game, text) {
+/** `onStage`, when given, gets each public stage as it finishes. The reply itself only comes back at the end. */
+export async function sendMessage(game, text, { onStage } = {}) {
   if (game.over) throw appError('This game is over', 409);
   if (game.busy) throw appError('One message at a time', 409);
   if (game.playerMessages.length >= MESSAGE_LIMIT) throw appError('No messages left', 409);
@@ -267,7 +271,9 @@ export async function sendMessage(game, text) {
     const turnsBefore = game.turns.length;
     const beforeTurn = snapshotTurn(game);
     try {
-      const result = await runTurn({ run: game.run, text: message });
+      const result = await withProgress({ run: game.run, room: game.room, onStage }, () => (
+        runTurn({ run: game.run, text: message })
+      ));
       game.requests += Math.max(0, requestCount(game) - before);
       recordTurn(game, message, result.reply ?? ACTION_LIMIT_REPLY, started, { status: 'ok', stoppedBy: result.stoppedBy });
       finishIfNeeded(game);

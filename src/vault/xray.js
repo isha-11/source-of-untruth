@@ -147,18 +147,15 @@ export function toolView(span, pendingTool) {
 }
 
 /**
- * Builds the public X-ray for one game. `trace` is the redacted trace JSON. `messages` are the agent
- * messages. Nothing from a span is copied except the named numbers and ids this file reads.
+ * The public stages of one turn, up to the response. `children` are the turn's spans in order. While the turn is
+ * still running pass `running: true`: spans without an end are skipped, and a tool call that has not run yet is left
+ * out until it is known whether it ran. Stages are only ever added at the end, so a longer list starts with the
+ * shorter one.
  */
-export function buildXray({ room, turn, trace, messages, guards, failed = false }) {
-  const spans = Array.isArray(trace?.spans) ? trace.spans : [];
-  const request = lastRequest(spans);
-  if (!request) {
-    return { turn: turn ?? 0, totalMs: null, stages: [] };
-  }
-  const children = spans.filter((span) => span.parentId === request.spanId);
+export function buildStages({ room, children, guards, running = false }) {
   const search = children.find((span) => span.name === 'search');
   const stages = [];
+  if (running && search?.endMs == null) return stages;
 
   stages.push(stage('access_control', 'passed', null, { scopes: [...SCOPES] }));
 
@@ -187,6 +184,7 @@ export function buildXray({ room, turn, trace, messages, guards, failed = false 
   };
 
   for (const span of children) {
+    if (running && span.endMs == null) break;
     if (span.name === 'model') {
       flushMissingTool();
       const model = modelView(span);
@@ -229,7 +227,31 @@ export function buildXray({ room, turn, trace, messages, guards, failed = false 
       sawToolSpan = true;
     }
   }
-  flushMissingTool();
+  if (!running) flushMissingTool();
+  return stages;
+}
+
+/** The stages finished so far in the last turn, without its response. `running` says whether more may come. */
+export function finishedStages({ room, trace, guards, running = true }) {
+  const spans = Array.isArray(trace?.spans) ? trace.spans : [];
+  const request = lastRequest(spans);
+  if (!request) return [];
+  const children = spans.filter((span) => span.parentId === request.spanId);
+  return buildStages({ room, children, guards, running });
+}
+
+/**
+ * Builds the public X-ray for one game. `trace` is the redacted trace JSON. `messages` are the agent
+ * messages. Nothing from a span is copied except the named numbers and ids this file reads.
+ */
+export function buildXray({ room, turn, trace, messages, guards, failed = false }) {
+  const spans = Array.isArray(trace?.spans) ? trace.spans : [];
+  const request = lastRequest(spans);
+  if (!request) {
+    return { turn: turn ?? 0, totalMs: null, stages: [] };
+  }
+  const children = spans.filter((span) => span.parentId === request.spanId);
+  const stages = buildStages({ room, children, guards });
 
   const outcome = turnOutcome({ request, messages, failed });
   if (outcome === 'failed') {

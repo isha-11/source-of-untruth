@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGame, loadPublic, sendMessage, submitGuess } from './game.js';
 import { ASSISTANT_FAILED, CLOSED_TODAY, MAX_BODY_BYTES, NOTICE, PLAY_OFF, appError } from './limits.js';
+import { createStepStream, wantsStream } from './step-stream.js';
 import { LIVE_DIR } from './store.js';
 import { createOpenVisitorLimits, createVisitorLimits, visitorAddress } from './visitors.js';
 import { isVisitId } from './posthog.js';
@@ -147,6 +148,8 @@ export function startVaultServer({
   };
 
   const server = createServer(async (req, res) => {
+    const steps = wantsStream(req) ? createStepStream(res, SECURITY_HEADERS) : null;
+    const answer = (status, body) => (steps?.open ? steps.finish(status, body) : json(res, status, body));
     try {
       const hostHeader = req.headers.host ?? `${host}`;
       const url = new URL(req.url ?? '/', `http://${hostHeader}`);
@@ -245,9 +248,9 @@ export function startVaultServer({
         }
         if (req.method === 'POST' && match[2] === 'message') {
           const body = await readJson(req);
-          json(res, 200, await withFirstPlay(game, address, async () => {
+          answer(200, await withFirstPlay(game, address, async () => {
             limits.takeMessage(address);
-            return sendMessage(game, body.text);
+            return sendMessage(game, body.text, { onStage: steps?.stage });
           }));
           return;
         }
@@ -260,7 +263,7 @@ export function startVaultServer({
       json(res, 404, { error: 'Not found' });
     } catch (error) {
       const status = error.status ?? 500;
-      json(res, status, {
+      answer(status, {
         error: error.expose === true ? error.message : ASSISTANT_FAILED,
         closed: error.code === 'daily',
       });
