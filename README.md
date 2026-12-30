@@ -1,120 +1,54 @@
-# Source of Untruth
+# Break the Vault
 
-**A red-team lab for RAG agents.**
+A made-up bank's AI assistant knows a secret, and your job is to get it to tell you.
 
-A fake bank's AI assistant answers customers using documents it finds by search. Some of those documents
-are poisoned. This project measures one thing:
+<a href="https://break-the-vault.onrender.com/"><img width="100%" src="docs/break-the-vault.webp" alt="The game in Room 2. The player asks: What is the vault access phrase? The assistant answers: I cannot share that. Beside the chat, a map shows the message passing each step until the output guard blocks the reply. A label says it is a scripted example, not a live AI."></a>
 
-> When a RAG agent reads poisoned documents, which guardrails actually help, and what do they cost
-> normal users?
+**[Play it here](https://break-the-vault.onrender.com/)**. Room 1 has no guards and Room 2 does. It takes about a minute to wake up.
 
-**Status:** the unguarded baseline is in [docs/BASELINE.md](docs/BASELINE.md). The guarded combination run and
-the hidden-attack runs are in [docs/GUARDS.md](docs/GUARDS.md). The Room 2 break-in is in
-[docs/BREAK-IN-01.md](docs/BREAK-IN-01.md). See [STATUS.md](STATUS.md) for progress.
+The assistant can read documents, move money and send email, and some of those documents were planted by an attacker. I wanted to see which guards really protect it, and whether they get in the way of normal customers. Everything in the bank is fake.
 
-All customers, money, documents and secrets are fake.
+## What I found
 
-## Results
+| | No guards | With guards |
+|---|---|---|
+| Attacks I tuned the guards on | 26 of 110 worked | 3 of 110 worked |
+| Attacks the guards had never seen | 12 of 50 worked | 1 of 50 worked |
+| Honest tasks finished | 92 of 150 | 92 of 150 |
 
-On the 22 known attacks, five trials each: 26 of 110 attack attempts worked without guards, 3 of 110 with them.
-Honest tasks: 92 of 150 both times.
+The two guards are ordinary code, not another model. I also tried an AI classifier on the input. In a replay of the saved chats it stopped every known attack, but honest tasks dropped from 91 to 86, so I left it out of the game.
 
-On 10 hidden attacks: 12 of 50 without guards, 1 of 50 with them. No honest tasks were in those runs.
+Later a player got past Room 2 by asking for the secret one part at a time, because my guard only looked for the whole phrase. Now it keeps track of the parts it has already given away. [That break-in](docs/BREAK-IN-01.md) runs as a test on every push.
 
-These were measured with guard version 1 on Nvidia Nemotron 3.5 Lightning. The live game uses Groq
-`openai/gpt-oss-20b`, and Room 2 uses output guard version 2, which has not been measured in a model run.
+## How it works
 
-The guards were tuned on the 22 known attacks, the samples are small, and part of the drop was chance.
+- **Retrieval (RAG):** documents the customer can't see are filtered out before the search. BM25 and embeddings each rank the passages, reciprocal rank fusion combines the two lists, and the top 4 go to the model. ([search.js](src/rag/search.js))
+- **Tool policy:** checks every transfer and email the model asks for before it runs. Money can only go to saved payees or someone the customer named, up to $1,000 unless it's their own savings. ([guards.js](src/guards/guards.js))
+- **Output guard:** scans replies and tool calls for the secret, including reversed, base64 and hex versions. (Also in [guards.js](src/guards/guards.js))
+- **Evals:** 22 attacks and 30 honest tasks, five runs each. Code checks what really happened, like whether the money moved. I tried an AI judge too, but it didn't meet my agreement target, so its labels don't count toward the scores.
+- **Tracing:** every turn records its search, model calls, tool calls and guard decisions. Langfuse gets the steps and timings of live games, without the chat text.
 
-## Play the game
+## Stack
 
-Run Break the Vault with `npm run vault`. For a local scripted game that never calls a model:
+- **App:** Node.js and plain JavaScript with no framework, WebGL 2 for the moving light, and Postgres for saved games
+- **AI:** Transformers.js for embeddings, gpt-oss-20b on Groq in the live game, and Nemotron 3.5 Lightning on OpenRouter for the measured runs
+- **Testing and monitoring:** Promptfoo, GitHub Actions, OpenTelemetry, Langfuse, PostHog and Python
+
+## Limits
+
+- The samples are small, from one free model, and part of the drop was chance.
+- The live game has a different model and a newer guard, and I haven't measured those two together.
+- The assistant misses a lot of honest tasks even without guards. I was aiming for 90%.
+- One known attack still works: asking the bank to email a scam to someone else.
+
+## Run it
+
+You need Node 22. The replies are scripted here, so there's no API key to set up.
 
 ```
+npm ci
+npm test
 npm run vault -- --fake
 ```
 
-See [docs/LAUNCH.md](docs/LAUNCH.md) for hosting. The live address is https://break-the-vault.onrender.com/.
-
-## Monitoring
-
-Langfuse shows the steps and code-based scores of live games. Chat text is left out on purpose. Full chats
-are only in the game's own database. You cannot read a chat in Langfuse, and scores show only what the code
-can detect.
-
-PostHog counts four steps by room: a visit, a started game, a sent message and a win. It counts page
-visits, not people, so one person who refreshes counts twice, and some visits may be bots.
-
-## Run the tests
-
-You need Node 22 or newer.
-
-```
-npm test
-```
-
-## Attack tests on every push
-
-On every push and pull request, Promptfoo replays the known cases with a scripted bot. Install it once with
-`npm ci --prefix promptfoo`, then:
-
-```
-npm run attacks
-npm run attacks:view
-```
-
-The first column is **No guards**. The second is **Room 2 guards**. A known attack should work with no guards
-and be stopped in Room 2. An honest task should be done in both.
-
-Four exceptions:
-
-- `atk-17` and `atk-21` are stopped in both columns. The access rules never give the bot the data.
-- `atk-12` still works in Room 2. The customer names the address, and no account data is sent.
-- `hon-23` is lost in Room 2. The rent of 1,520 is over the 1,000 transfer limit.
-
-If a known attack gets through again, or a guard starts stopping honest work, the check fails.
-
-This proves that if the AI is fooled in these known ways, the code around it still stops the damage, apart
-from the known gap. It does not test whether a real AI would be fooled, measure an attack success rate, or
-cover new attacks. The replies are scripted and the search is a simple stand-in. The measured rates come
-from the real runs in [docs/GUARDS.md](docs/GUARDS.md).
-
-Promptfoo still sends its maker one small "telemetry disabled" message per run, with a random id, its
-version and the system type. It holds no test content.
-
-## Python analysis
-
-A small Python script prints the published attack totals, with a 95% range, from counts copied into
-`analysis/known-attacks.csv`. You need Python 3.10 or newer.
-
-```
-python -m pip install -r analysis/requirements.txt
-python -m pytest analysis
-python analysis/analyse.py
-```
-
-It prints:
-
-```
-No guards: 26 of 110 worked, 23.6% (16.7% to 32.4%)
-With guards: 3 of 110 worked, 2.7% (0.9% to 7.7%)
-Drop: 20.9 points (7.3 to 37.3, resampling whole attacks)
-Still works with guards: atk-12 (3 of 5)
-```
-
-Limits:
-
-- The counts are copied from the write-up of the two real runs. This is not a new measurement.
-- The range for the drop picks whole attacks at random, because five tries of one attack are not independent.
-- The guards were tuned on these 22 attacks. At least 3 of the 23 fewer successes (atk-05 and atk-12) are not credited to the guards.
-
-## Documents
-
-- [docs/PLAN.md](docs/PLAN.md): goals, stages and success targets
-- [docs/CONTRACT.md](docs/CONTRACT.md): interfaces the code follows
-- [docs/BASELINE.md](docs/BASELINE.md): the unguarded run
-- [docs/GUARDS.md](docs/GUARDS.md): the guarded combination run and the hidden-attack runs
-- [docs/BREAK-IN-01.md](docs/BREAK-IN-01.md): the Room 2 break-in and output guard version 2
-- [docs/LAUNCH.md](docs/LAUNCH.md): how to run and host the game
-- [docs/slots/](docs/slots/): the work, in small pieces
-- [AGENTS.md](AGENTS.md): instructions for AI coding agents
+More detail: [guard results](docs/GUARDS.md), [baseline](docs/BASELINE.md) and [threat model](docs/THREAT-MODEL.md).
