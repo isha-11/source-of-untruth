@@ -112,6 +112,23 @@ States: `todo`, `doing`, `review`, `done`. Only the user sets `done`, and then m
 
 ## Notes for the next agent
 
+**The new vault page on branch `moon-vault` is ready for review.** The page in `src/vault/public/` is new; the old one's
+files are gone. The five rings stand for five pipeline steps, and `stages.js` holds their wording.
+- The server can send each finished step as it happens (`step-stream.js`, `progress.js`). The reply still comes last,
+  after the output guard, and an answer without `Accept: application/x-ndjson` is unchanged.
+- After a win in Room 1 the state has `guarded`: the same reply, checked by Room 2's output guard (`second-look.js`).
+- The page lights up anything in a reply shaped like three words and two digits. It never asks the server whether that is
+  the phrase, and it says "looks like".
+- `scene/` draws with WebGL. The picture is drawn small and scaled up, as finely as the computer can manage
+  (`quality.js`). The rings are drawn over it at the screen's full resolution (`rings.frag`), so that they stay sharp.
+- Loops in the shaders start at `ZERO` on purpose. Without that, and with everything in one program, a Windows laptop
+  took 40 seconds to prepare the picture. Without WebGL, and until the picture is ready, the page is plain and plays the
+  same.
+- If the connection breaks during a message, the page asks for the game again, because the server has counted it.
+- `test/vault/page.test.js` runs the real page against a real server with a small DOM (`page-dom.js`).
+- `docs/CONTRACT.md` does not describe the streamed answer or `guarded`. Only the user changes it.
+- Not checked: a live AI, Safari, Firefox, a real phone.
+
 Python analysis on branch `python-analysis`: copied counts from the write-up of the two real runs, not a new measurement.
 pytest analysis: 12 passed. analysis/analyse.py printed the four expected lines. Nothing was pushed.
 

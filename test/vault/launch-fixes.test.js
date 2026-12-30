@@ -1,10 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { loadDocuments } from '../../src/rag/documents.js';
 import { createFakeEmbedder } from '../../src/rag/fake-embedder.js';
@@ -17,7 +15,6 @@ import { createStandInClient } from '../../src/vault/stand-in.js';
 import { listGames, openStore } from '../../src/vault/store.js';
 
 const index = await createIndex({ documents: loadDocuments(), embedder: createFakeEmbedder() });
-const here = fileURLToPath(new URL('.', import.meta.url));
 
 async function withServer(work, extra = {}) {
   const liveDir = mkdtempSync(join(tmpdir(), 'vault-launch-'));
@@ -96,22 +93,6 @@ test('hosted live play still accepts a new game', async () => {
     const created = await post(url, '/api/games', { room: 2 });
     assert.equal(created.status, 201);
   }, { hosted: true, livePlay: true });
-});
-
-test('a blank or failed guess turns the boxes back on and keeps the typed guess', () => {
-  const run = spawnSync(process.execPath, [join(here, 'page-guess-run.js')], {
-    encoding: 'utf8',
-    env: { ...process.env },
-  });
-  assert.equal(run.status, 0, run.stderr || run.stdout);
-});
-
-test('hosted scripted status turns the room buttons off and still shows examples', () => {
-  const run = spawnSync(process.execPath, [join(here, 'page-play-off-run.js')], {
-    encoding: 'utf8',
-    env: { ...process.env },
-  });
-  assert.equal(run.status, 0, run.stderr || run.stdout);
 });
 
 test('a dropped idle database connection logs a fixed message and does not crash', async () => {

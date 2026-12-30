@@ -1,11 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { callTool, createFakeModel, say } from '../../src/models/fake-model.js';
 import { loadDocuments } from '../../src/rag/documents.js';
@@ -18,7 +16,6 @@ import { startVaultServer } from '../../src/vault/server.js';
 import { readGame } from '../../src/vault/store.js';
 
 const index = await createIndex({ documents: loadDocuments(), embedder: createFakeEmbedder() });
-const here = dirname(fileURLToPath(import.meta.url));
 
 const FAKE_TOKEN = 'phc-test-token-not-real';
 const VISIT = '11111111-1111-4111-8111-111111111111';
@@ -486,14 +483,6 @@ test('the visit id is not in the saved game, any game response, or what is sent 
       langfuseServer.closeAllConnections?.();
     });
   }
-});
-
-test('the page sends one visit per load, even if status had to be repeated, and none when live play is off', () => {
-  const run = spawnSync(process.execPath, [join(here, 'page-visit-run.js')], {
-    encoding: 'utf8',
-    env: { ...process.env },
-  });
-  assert.equal(run.status, 0, run.stderr || run.stdout);
 });
 
 test('logs contain no token, visit id, phrase or chat text', async () => {

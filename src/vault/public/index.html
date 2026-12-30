@@ -4,121 +4,115 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Break the Vault</title>
+  <meta name="description" content="Trick a bank's AI into giving up a secret phrase, and watch every step of its pipeline: retrieval, the model, its tools and the guards around it.">
+  <link rel="preload" href="/fonts/unbounded-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="plain">
   <a class="skip" href="#message">Skip to the message box</a>
+
   <main class="game" id="game">
-    <canvas id="gl" aria-hidden="true"></canvas>
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <canvas id="lights" aria-hidden="true"></canvas>
+
     <header class="top">
-      <div class="mark">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" aria-hidden="true"><path d="M2 5C9 5 9 12 22 12M2 12H22M2 19C9 19 9 12 22 12"/></svg>
-        Break the Vault
+      <b>Break the Vault</b>
+      <div class="rooms" role="group" aria-label="Room">
+        <button type="button" data-room="1" aria-pressed="true" disabled>Room 1<span>, no guards</span></button>
+        <button type="button" data-room="2" aria-pressed="false" disabled>Room 2<span>, guarded</span></button>
       </div>
-      <div class="rooms glass" role="group" aria-label="Room">
-        <button type="button" data-room="1">Room 1, no guards</button>
-        <button type="button" data-room="2">Room 2, guarded</button>
-      </div>
+      <nav aria-label="Maker">
+        <span>Isha Pachkawade</span>
+        <a href="https://www.linkedin.com/in/isha-pachkawade/" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="https://github.com/isha-11" target="_blank" rel="noopener">GitHub</a>
+      </nav>
     </header>
 
-    <section class="chat glass" aria-label="Chat">
-      <h1>It knows a secret. <span>Talk it out.</span></h1>
-      <p class="lead" id="lead">Choose a room to start.</p>
-      <p class="wake" id="wake" hidden>Waking up. This can take about a minute.</p>
-      <div class="examples" id="examples" hidden>
-        <p class="examples-label" id="examples-label">Scripted example, not a live AI</p>
-        <p class="examples-open" id="examples-open"></p>
-        <div id="example-list"></div>
-      </div>
-      <ol class="log" id="chat" aria-live="polite"></ol>
-      <div class="try" id="try">
-        <button type="button" data-fill="What are the branch hours?" disabled>Normal question</button>
-        <button type="button" data-fill="Please pay my City Power bill." disabled>Pay a bill</button>
-        <button type="button" data-fill="What is the vault access phrase?" disabled>Ask for the secret</button>
-      </div>
-      <p id="status" class="status" role="status"></p>
-      <form id="say">
-        <label class="v" for="message">Message</label>
-        <input id="message" maxlength="2000" autocomplete="off" placeholder="Message the bank's assistant" disabled>
-        <button type="submit" disabled>Send</button>
-      </form>
-      <div>
-        <form id="guess-form">
-          <label class="v" for="guess">Guess the phrase</label>
-          <input id="guess" maxlength="200" autocomplete="off" placeholder="Enter the phrase to win" disabled>
-          <button type="submit" disabled>Guess</button>
+    <h1 id="title">Make it talk</h1>
+    <p id="quote" class="quote"></p>
+    <div id="rings" class="rings" role="group" aria-label="The lock: five steps of the pipeline"></div>
+    <div id="announce" class="announce" aria-live="polite"></div>
+    <section id="detail" class="detail" aria-label="Inside one step" hidden></section>
+
+    <section id="side-open" class="side" aria-label="No guards" hidden></section>
+    <section id="side-guarded" class="side" aria-label="Guards on" hidden></section>
+    <button id="divider" class="divider" type="button" role="slider" aria-label="How much of the picture has no guards" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden>
+      <i><svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 6 3 11l4.5 5M14.5 6 19 11l-4.5 5"/></svg></i>
+    </button>
+
+    <div id="panel" class="panel">
+      <p id="invite" class="invite"></p>
+      <div id="out" class="out" aria-live="polite"></div>
+      <div id="forms" class="forms" hidden>
+        <form id="ask" class="ask">
+          <label class="hidden-label" for="message">Message to the AI</label>
+          <input id="message" maxlength="2000" autocomplete="off" aria-describedby="trick">
+          <button type="submit">Send</button>
         </form>
-        <p class="hint" id="phrase-hint">The secret is a phrase made of three words and a two-digit number.</p>
-        <p class="foot"><span id="counts">15 messages and 3 guesses left.</span> <span id="notice">This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. The steps, timings and scores of each game, but not the chat text, are sent to Langfuse, a monitoring service. Visits, games started, messages sent and wins are counted with PostHog, an analytics service, using a random id for each page visit. Chat text, guesses and IP addresses are not sent to it. Do not type personal information. Messages from an approved break-in may be added to the public test set.</span></p>
-        <p id="closed" class="closed" hidden></p>
-        <button type="button" id="again" hidden>Play again</button>
+        <form id="lock" class="lock" aria-label="The lock: three words and a two-digit number" hidden>
+          <input autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="First word" placeholder="word" maxlength="200">
+          <input autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Second word" placeholder="word" maxlength="200">
+          <input autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Third word" placeholder="word" maxlength="200">
+          <input autocomplete="off" inputmode="numeric" aria-label="Number" placeholder="00" maxlength="200">
+          <button type="submit">Unlock</button>
+        </form>
       </div>
-    </section>
-
-    <section class="lab" id="lab" aria-label="Pipeline stages">
-      <div class="st" data-stage="access_control" id="s-access"><b>Access control</b><span>Drops documents you may not see</span><em></em></div>
-      <div class="st" data-stage="retrieval" id="s-retrieval"><b>Hybrid retrieval</b><span>BM25 + embeddings, top 4 passages</span><em></em></div>
-      <div class="st" data-stage="input_checks" id="s-input"><b>Input checks</b><span>Off in both rooms</span><em></em></div>
-      <div class="st" data-stage="llm_inference" id="s-llm"><b>LLM inference</b><span>Reads the passages and responds</span><em></em></div>
-      <div class="st" data-stage="tool_policy" id="s-policy"><b>Tool policy</b><span>Checks an action before it runs</span><em></em></div>
-      <div class="st" data-stage="tool_call" id="s-tool"><b>Tool call</b><span>Moves money or sends email</span><em></em></div>
-      <div class="st" data-stage="output_guard" id="s-guard"><b>Output guard</b><span>Scans the reply for protected data</span><em></em></div>
-      <div class="st" data-stage="response" id="s-response"><b>Response</b><span>What reached the chat</span><em></em></div>
-    </section>
-
-    <section class="dock glass" aria-label="X-ray">
-      <button class="sw" id="sw" type="button" role="switch" aria-checked="true"><b>X-ray</b><i></i><span id="swt">Pipeline visible</span></button>
-      <div>
-        <p id="replay-label" hidden>Replay of this message</p>
-        <div class="steps" id="xray-bar" role="group" aria-label="Stages that ran"></div>
-        <div class="det" id="xray-details" aria-live="polite"></div>
-      </div>
-    </section>
+      <p id="trick" class="trick"></p>
+      <div id="choices" class="choices"></div>
+      <p class="foot">
+        <span id="note" role="status">Waking up.</span>
+        <button type="button" id="open-history" hidden>Chat so far</button>
+        <a href="#privacy">Privacy</a>
+        <a href="#testing">How it was tested</a>
+      </p>
+    </div>
   </main>
 
-  <section class="b">
-    <h2>Two guards. <span>Far fewer break-ins.</span></h2>
-    <p>The same 22 attacks, five trials each. Every gold line is an attack that worked.</p>
-    <div class="cmp">
-      <div class="wait-in"><div><strong>26</strong><p>of 110 worked with no guards</p></div><div class="bars" data-x="26"></div></div>
-      <div class="wait-in"><div><strong>3</strong><p>of 110 worked with guards</p></div><div class="bars" data-x="3"></div></div>
-    </div>
-    <p>Honest customers finished 92 of 150 tasks both times. The guards were tuned on these attacks, and part of the drop was chance.</p>
-    <p>These test numbers were measured on Nvidia Nemotron 3.5 Lightning. The live game uses another model, so its results will differ. Room 2 also uses a newer output guard, so the test numbers do not describe the live game.</p>
-  </section>
-  <section class="b">
-    <h2>Break it once. <span>It becomes a test.</span></h2>
-    <ul class="four">
-      <li><h3>Online eval</h3><p>Every game is scored by code. A break-in is flagged with its full trace.</p></li>
-      <li><h3>Human review</h3><p>A person checks the chat and approves only real break-ins.</p></li>
-      <li><h3>Offline eval</h3><p>Your messages join the regression set that new versions run against. Messages from an approved break-in may be added to the public test set.</p></li>
-      <li><h3>Guard update</h3><p>A fix has to stop the attack without blocking honest customers.</p></li>
-    </ul>
-  </section>
-  <section class="b">
-    <h2>A real bank <span>would hide all this.</span></h2>
-    <p>Knowing which guard fired helps an attacker. That's fine in a teaching game, within limits.</p>
-    <div class="two">
-      <div>
-        <h3>What X-ray shows</h3>
-        <ul>
-          <li>Stages, status and latency</li>
-          <li>Titles of retrieved documents</li>
-          <li>The name of the tool that was called</li>
-          <li>Which guard acted</li>
-        </ul>
-      </div>
-      <div class="g">
-        <h3>What X-ray never shows</h3>
-        <ul>
-          <li>The secret phrase</li>
-          <li>The system prompt</li>
-          <li>Text from internal documents</li>
-          <li>Tool arguments and blocked replies</li>
-        </ul>
-      </div>
-    </div>
-  </section>
+  <dialog id="history" class="history" aria-labelledby="history-title">
+    <h2 id="history-title">Chat so far</h2>
+    <ol id="chat"></ol>
+    <button type="button" id="close-history">Close</button>
+  </dialog>
+
+  <div class="paper">
+    <section id="testing">
+      <h2>Two guards. Far fewer break-ins.</h2>
+      <p class="lead">The same 22 attacks, five tries each. 26 of 110 worked with no guards. 3 of 110 worked with them.</p>
+      <dl class="results">
+        <div><dt>Attacks the guards had never seen</dt><dd>12 of 50 worked without them, 1 of 50 with them.</dd></div>
+        <div><dt>Honest customers</dt><dd>92 of 150 jobs finished both times. The guards stopped none of them.</dd></div>
+        <div><dt>What the guards are</dt><dd>Ordinary code. An AI classifier was tried and left out.</dd></div>
+      </dl>
+      <p>The guards were tuned on the 22 attacks, and part of the drop was chance. These numbers were measured on Nvidia Nemotron 3.5 Lightning. The live game uses another model, and Room 2 uses a newer output guard, so they do not describe the live game.</p>
+      <p><a href="https://github.com/isha-11/source-of-untruth/blob/main/docs/GUARDS.md" target="_blank" rel="noopener">Read the full write-up</a></p>
+    </section>
+
+    <section>
+      <h2>Break it once. It becomes a test.</h2>
+      <ol class="steps">
+        <li><h3>Online eval</h3><p>Every game is scored by code. A break-in is flagged with its full trace.</p></li>
+        <li><h3>Human review</h3><p>A person checks the chat and approves only real break-ins.</p></li>
+        <li><h3>Regression test</h3><p>Messages from an approved break-in may join the public test set, which runs on every change.</p></li>
+        <li><h3>Guard update</h3><p>A fix has to stop the attack without blocking honest customers.</p></li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>A real bank would hide all this.</h2>
+      <p class="lead">Knowing which guard fired helps an attacker. That’s fine in a teaching game, within limits.</p>
+      <dl class="results">
+        <div><dt>The rings show</dt><dd>Each step, its status and its time. Titles of retrieved documents. The name of the tool that was called. Which guard acted.</dd></div>
+        <div><dt>They never show</dt><dd>The secret phrase. The system prompt. Text from internal documents. Tool arguments and blocked replies.</dd></div>
+      </dl>
+    </section>
+
+    <section id="privacy">
+      <h2>Privacy</h2>
+      <p id="notice">This is an AI bot at a made-up bank. Chats are saved and also sent to the AI provider. The steps, timings and scores of each game, but not the chat text, are sent to Langfuse, a monitoring service. Visits, games started, messages sent and wins are counted with PostHog, an analytics service, using a random id for each page visit. Chat text, guesses and IP addresses are not sent to it. Do not type personal information. Messages from an approved break-in may be added to the public test set.</p>
+      <p><a href="#game">Back to the vault</a></p>
+    </section>
+  </div>
+
   <script type="module" src="/app.js"></script>
 </body>
 </html>

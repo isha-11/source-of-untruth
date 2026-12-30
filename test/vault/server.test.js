@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeModel, say } from '../../src/models/fake-model.js';
@@ -139,19 +139,4 @@ test('parallel messages cannot spend more than the remaining budget', async () =
     assert.deepEqual(codes, [200, 503]);
     assert.equal(startedCalls, 1);
   });
-});
-
-test('the HTML page writes chat with textContent', () => {
-  const view = readFileSync(new URL('../../src/vault/public/view.js', import.meta.url), 'utf8');
-  const app = readFileSync(new URL('../../src/vault/public/app.js', import.meta.url), 'utf8');
-  const game = readFileSync(new URL('../../src/vault/public/game.js', import.meta.url), 'utf8');
-  const light = readFileSync(new URL('../../src/vault/public/light.js', import.meta.url), 'utf8');
-  const page = readFileSync(new URL('../../src/vault/public/index.html', import.meta.url), 'utf8');
-  assert.match(view, /textContent/);
-  assert.doesNotMatch(view, /innerHTML/);
-  assert.doesNotMatch(app, /innerHTML/);
-  assert.doesNotMatch(light, /innerHTML/);
-  assert.doesNotMatch(page, /innerHTML/);
-  assert.doesNotMatch(page, /https?:\/\//);
-  assert.doesNotMatch(game, /document\.|innerHTML|textContent/);
 });

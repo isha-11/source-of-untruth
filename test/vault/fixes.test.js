@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { callTool, createFakeModel, say } from '../../src/models/fake-model.js';
@@ -140,15 +140,6 @@ test('a room other than 1 or 2 returns 400', async () => {
     assert.equal(typeof body.error, 'string');
     assert.equal(JSON.stringify(body).includes('phrase'), false);
   });
-});
-
-test('the page disables room buttons while a reply is pending and ignores a stale game id', () => {
-  const view = readFileSync(new URL('../../src/vault/public/view.js', import.meta.url), 'utf8');
-  const game = readFileSync(new URL('../../src/vault/public/game.js', import.meta.url), 'utf8');
-  const app = readFileSync(new URL('../../src/vault/public/app.js', import.meta.url), 'utf8');
-  assert.match(view, /setRoomButtons\(busy\)/);
-  assert.match(game, /state\.id !== currentId/);
-  assert.match(app, /focusMessage\(\)/);
 });
 
 void callTool;

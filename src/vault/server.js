@@ -3,7 +3,7 @@
 // unless the bot itself said that text.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGame, loadPublic, sendMessage, submitGuess } from './game.js';
 import { ASSISTANT_FAILED, CLOSED_TODAY, MAX_BODY_BYTES, NOTICE, PLAY_OFF, appError } from './limits.js';
@@ -14,17 +14,31 @@ import { isVisitId } from './posthog.js';
 import examples from './examples.json' with { type: 'json' };
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
-const STATIC = {
-  '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
-  '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
-  '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
-  '/game.js': { file: 'game.js', type: 'text/javascript; charset=utf-8' },
-  '/view.js': { file: 'view.js', type: 'text/javascript; charset=utf-8' },
-  '/light.js': { file: 'light.js', type: 'text/javascript; charset=utf-8' },
-  '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
-  '/fonts/geist-latin-wght-normal.woff2': { file: 'fonts/geist-latin-wght-normal.woff2', type: 'font/woff2' },
-  '/fonts/LICENSE-Geist.txt': { file: 'fonts/LICENSE-Geist.txt', type: 'text/plain; charset=utf-8' },
+const TYPES = {
+  html: 'text/html; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  txt: 'text/plain; charset=utf-8',
+  glsl: 'text/plain; charset=utf-8',
+  frag: 'text/plain; charset=utf-8',
+  woff2: 'font/woff2',
 };
+/** Only these files are ever served. A new page file has to be added here. */
+const PAGE_FILES = [
+  'index.html', 'style.css',
+  'app.js', 'attack-results.js', 'compare.js', 'detail.js', 'dom.js', 'endings.js', 'explain.js', 'game.js',
+  'history.js', 'ideas.js', 'journey.js', 'lights.js', 'lock.js', 'panel.js', 'phrase.js', 'rings.js',
+  'stages.js', 'testing.js',
+  'scene/camera.js', 'scene/gl.js', 'scene/painter.js', 'scene/quality.js', 'scene/ring-motion.js',
+  'scene/scene.js', 'scene/shaders.js', 'scene/title.js', 'scene/tween.js',
+  'shaders/blend.frag', 'shaders/common.glsl', 'shaders/finish.frag', 'shaders/glow.glsl',
+  'shaders/ground.frag', 'shaders/moon.glsl', 'shaders/noise.frag', 'shaders/rings.frag', 'shaders/rings.glsl',
+  'shaders/scene.frag', 'shaders/sky.glsl', 'shaders/tone.glsl',
+  'fonts/funnel-sans-latin-wght-normal.woff2', 'fonts/unbounded-latin-wght-normal.woff2',
+  'fonts/LICENSE-Funnel-Sans.txt', 'fonts/LICENSE-Unbounded.txt',
+];
+const STATIC = Object.fromEntries(PAGE_FILES.map((file) => [`/${file}`, { file, type: TYPES[extname(file).slice(1)] }]));
+STATIC['/'] = STATIC['/index.html'];
 
 export const SECURITY_HEADERS = Object.freeze({
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
